@@ -8,6 +8,7 @@ import type {
   AdjustStockResponse,
   BarcodeLookupResult,
   Product,
+  ProductUnit,
 } from '@/types/database';
 import {
   AlertCircle,
@@ -18,6 +19,7 @@ import {
   CheckCircle2,
   Keyboard,
   Loader2,
+  Lock,
   Package,
   PlusCircle,
   RefreshCw,
@@ -56,6 +58,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
 
   // Lookup / Add Product state
   const [foundProduct, setFoundProduct] = useState<Product | null>(null);
+  const [foundUnit, setFoundUnit] = useState<ProductUnit | null>(null);
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
   const [lookupData, setLookupData] = useState<BarcodeLookupResult | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -111,10 +114,62 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
   const runLookupAndPrefill = useCallback(
     async (barcode: string) => {
       setFoundProduct(null);
+      setFoundUnit(null);
       setUnknownBarcode(null);
       setLookupData(null);
 
       const supabase = createClient();
+
+      // 1. Check serialized unit barcodes first
+      const { data: unitRow } = await supabase
+        .from('product_units')
+        .select('*, product:products(*)')
+        .eq('unit_barcode', barcode)
+        .maybeSingle();
+
+      if (unitRow && (unitRow as ProductUnit).product) {
+        const typedUnit = unitRow as ProductUnit;
+        const parent = typedUnit.product as Product;
+        setFoundUnit(typedUnit);
+        setFoundProduct(parent);
+
+        if (typedUnit.status === 'stocked_out') {
+          if (soundEnabled) playScanErrorSound();
+          setBanner({
+            type: 'error',
+            title: `${parent.name} — Retired Barcode`,
+            message: `Unit barcode ${barcode} was already stocked out${
+              typedUnit.stocked_out_at
+                ? ` on ${new Date(typedUnit.stocked_out_at).toLocaleString()}`
+                : ''
+            } and cannot be used again.`,
+          });
+          pushLog({
+            barcode,
+            title: parent.name,
+            detail: 'Retired unit barcode (already stocked out)',
+            status: 'error',
+          });
+        } else {
+          if (soundEnabled) playScanSuccessSound();
+          setBanner({
+            type: 'success',
+            title: `${parent.name} (Unit Ready)`,
+            message: `Serialized unit ${barcode} is in stock · Parent total: ${parent.stock_quantity} · $${Number(
+              parent.price
+            ).toFixed(2)}`,
+          });
+          pushLog({
+            barcode,
+            title: parent.name,
+            detail: `Serialized unit ready (Parent stock: ${parent.stock_quantity})`,
+            status: 'info',
+          });
+        }
+        return;
+      }
+
+      // 2. Check master product barcode
       const { data: existing } = await supabase
         .from('products')
         .select('*')
@@ -127,7 +182,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
         setBanner({
           type: 'success',
           title: existing.name,
-          message: `SKU ${existing.sku} · In stock: ${existing.stock_quantity} · $${Number(
+          message: `SKU ${existing.sku || '—'} · In stock: ${existing.stock_quantity} · $${Number(
             existing.price
           ).toFixed(2)}`,
         });
@@ -793,14 +848,31 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">
-                    In Catalog
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">
+                      In Catalog
+                    </span>
+                    {foundUnit && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          foundUnit.status === 'stocked_out'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-teal-100 text-teal-800'
+                        }`}
+                      >
+                        {foundUnit.status === 'stocked_out' && <Lock className="h-2.5 w-2.5" />}
+                        {foundUnit.status === 'stocked_out'
+                          ? 'Retired (Already Stocked Out)'
+                          : 'Unit Ready (Single-Use)'}
+                      </span>
+                    )}
+                  </div>
                   <h3 className="font-bold text-slate-900 text-base leading-snug">
                     {foundProduct.name}
                   </h3>
                   <p className="text-xs font-mono text-slate-500 mt-0.5">
-                    SKU: {foundProduct.sku} · Barcode: {foundProduct.barcode}
+                    SKU: {foundProduct.sku || '—'} ·{' '}
+                    {foundUnit ? `Unit: ${foundUnit.unit_barcode}` : `Barcode: ${foundProduct.barcode}`}
                   </p>
                 </div>
               </div>
@@ -827,40 +899,54 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
               </div>
 
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await fetch('/api/stock/adjust', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        barcode: foundProduct.barcode,
-                        change: 1,
-                        type: 'stock_in',
-                        note: 'Quick lookup +1',
-                      }),
-                    });
-                    const payload = (await res.json()) as { result?: AdjustStockResponse };
-                    if (res.ok && payload.result) {
-                      setFoundProduct({
-                        ...foundProduct,
-                        stock_quantity: payload.result.new_stock,
+                {!foundUnit && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch('/api/stock/adjust', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          barcode: foundProduct.barcode,
+                          change: 1,
+                          type: 'stock_in',
+                          note: 'Quick lookup +1',
+                        }),
                       });
-                      if (soundEnabled) playScanSuccessSound();
-                    }
-                  }}
-                  className="flex-1 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
-                >
-                  Quick +1 Stock
-                </button>
+                      const payload = (await res.json()) as {
+                        result?: AdjustStockResponse;
+                        error?: string;
+                      };
+                      if (res.ok && payload.result) {
+                        setFoundProduct({
+                          ...foundProduct,
+                          stock_quantity: payload.result.new_stock,
+                        });
+                        if (soundEnabled) playScanSuccessSound();
+                      } else {
+                        if (soundEnabled) playScanErrorSound();
+                        setBanner({
+                          type: 'error',
+                          title: 'Cannot Increment Stock',
+                          message: payload.error || 'Failed to add stock',
+                        });
+                      }
+                    }}
+                    className="flex-1 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+                  >
+                    Quick +1 Stock
+                  </button>
+                )}
                 <button
                   type="button"
+                  disabled={foundUnit?.status === 'stocked_out'}
                   onClick={async () => {
+                    const targetBarcode = foundUnit ? foundUnit.unit_barcode : foundProduct.barcode;
                     const res = await fetch('/api/stock/adjust', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
-                        barcode: foundProduct.barcode,
+                        barcode: targetBarcode,
                         change: -1,
                         type: 'stock_out',
                         note: 'Quick lookup -1',
@@ -875,6 +961,13 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                         ...foundProduct,
                         stock_quantity: payload.result.new_stock,
                       });
+                      if (foundUnit) {
+                        setFoundUnit({
+                          ...foundUnit,
+                          status: 'stocked_out',
+                          stocked_out_at: new Date().toISOString(),
+                        });
+                      }
                       if (soundEnabled) playScanSuccessSound();
                     } else {
                       if (soundEnabled) playScanErrorSound();
@@ -885,9 +978,9 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                       });
                     }
                   }}
-                  className="flex-1 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                  className="flex-1 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold"
                 >
-                  Quick -1 Stock
+                  {foundUnit?.status === 'stocked_out' ? 'Barcode Retired' : 'Quick -1 Stock'}
                 </button>
               </div>
             </div>

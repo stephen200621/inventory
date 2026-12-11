@@ -74,9 +74,11 @@ export async function POST(request: NextRequest) {
     const lower = msg.toLowerCase();
     const status = lower.includes('not found')
       ? 404
-      : lower.includes('unauthorized') || lower.includes('inactive')
+      : lower.includes('unauthorized') || lower.includes('inactive') || lower.includes('only administrators')
         ? 403
-        : lower.includes('insufficient')
+        : lower.includes('insufficient') ||
+            lower.includes('already been stocked out') ||
+            lower.includes('already registered')
           ? 409
           : 400;
     return NextResponse.json({ error: msg }, { status });

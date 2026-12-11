@@ -4,6 +4,8 @@ export type TransactionType = 'stock_in' | 'stock_out' | 'adjustment';
 
 export type BarcodeFormat = 'CODE128' | 'EAN13';
 
+export type UnitBarcodeStatus = 'in_stock' | 'stocked_out';
+
 export interface Profile {
   id: string;
   full_name: string | null;
@@ -27,6 +29,18 @@ export interface Product {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ProductUnit {
+  id: string;
+  product_id: string;
+  unit_barcode: string;
+  status: UnitBarcodeStatus;
+  created_by: string | null;
+  stocked_out_by: string | null;
+  stocked_out_at: string | null;
+  created_at: string;
+  product?: Product | null;
 }
 
 export interface InventoryTransaction {
