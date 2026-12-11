@@ -1,0 +1,15 @@
+{
+  "skills": {
+    "supabase": {
+      "computedHash": "2fbff32fd63b7d31585cacf0ed43e5bf8d05dd20d6c0c751d256cb967a00eec1",
+      "source": "../../../AppData/Local/Temp/supabase-agent-skills/agent-skills-main",
+      "sourceType": "local"
+    },
+    "supabase-postgres-best-practices": {
+      "computedHash": "3eb972c2d7c818e544e35cc33ea8d7147d4d78ae08142ef40037b0fbac7a2505",
+      "source": "../../../AppData/Local/Temp/supabase-agent-skills/agent-skills-main",
+      "sourceType": "local"
+    }
+  },
+  "version": 2
+}
