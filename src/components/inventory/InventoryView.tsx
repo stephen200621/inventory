@@ -3,33 +3,37 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { Product } from '@/types/database';
+import { formatInr } from '@/lib/format';
+import SerializedUnitsDrawer from '@/components/inventory/SerializedUnitsDrawer';
 import {
-  AlertTriangle,
-  Barcode,
-  Boxes,
-  Filter,
+  Eye,
+  LayoutGrid,
+  List,
   Package,
-  PackageCheck,
-  PackageX,
   QrCode,
   Search,
   Settings2,
 } from 'lucide-react';
 
 type StockFilter = 'all' | 'in_stock' | 'low_stock' | 'out_of_stock';
+type ViewMode = 'grid' | 'table';
 
 export default function InventoryView({
   initialProducts,
   isAdmin,
+  initialQuery = '',
   loadError,
 }: {
   initialProducts: Product[];
   isAdmin: boolean;
+  initialQuery?: string;
   loadError: string | null;
 }) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialQuery);
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [activeProductForUnits, setActiveProductForUnits] = useState<Product | null>(null);
 
   const categories = useMemo(() => {
     const unique = new Set(initialProducts.map((p) => p.category || 'General'));
@@ -49,7 +53,8 @@ export default function InventoryView({
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return initialProducts.filter((p) => {
-      if (categoryFilter !== 'all' && p.category !== categoryFilter) {
+      const cat = p.category || 'General';
+      if (categoryFilter !== 'all' && cat !== categoryFilter) {
         return false;
       }
       if (stockFilter === 'out_of_stock' && p.stock_quantity !== 0) {
@@ -70,313 +75,337 @@ export default function InventoryView({
         (p.sku || '').toLowerCase().includes(q) ||
         p.barcode.toLowerCase().includes(q) ||
         (p.description || '').toLowerCase().includes(q) ||
-        (p.category || '').toLowerCase().includes(q)
+        cat.toLowerCase().includes(q)
       );
     });
   }, [initialProducts, search, categoryFilter, stockFilter]);
 
-  function renderStockBadge(product: Product) {
+  function getStatusMeta(product: Product) {
     if (product.stock_quantity === 0) {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">
-          <PackageX className="h-3.5 w-3.5" />
-          Out of Stock (0)
-        </span>
-      );
+      return {
+        label: 'OUT OF STOCK',
+        className: 'bg-[#EF4444] text-white',
+      };
     }
     if (product.stock_quantity <= product.reorder_level) {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
-          <AlertTriangle className="h-3.5 w-3.5" />
-          Low: {product.stock_quantity}
-        </span>
-      );
+      return {
+        label: 'LOW STOCK',
+        className: 'bg-[#F59E0B] text-black',
+      };
     }
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-teal-100 text-teal-800">
-        <PackageCheck className="h-3.5 w-3.5" />
-        In Stock: {product.stock_quantity}
-      </span>
-    );
+    return {
+      label: 'IN STOCK',
+      className: 'bg-[#10B981] text-white',
+    };
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Header Strip */}
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Inventory Catalog
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Search live stock quantities, inspect SKUs, and print product barcode labels.
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
+            LIVE DROP &amp; STOCK CATALOG
           </p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
+            INVENTORY ({filteredProducts.length})
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex bg-white border border-[#E5E5E5] p-1 rounded-md">
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-[11px] font-bold uppercase tracking-wider transition ${
+                viewMode === 'grid'
+                  ? 'bg-[#0A0A0A] text-white'
+                  : 'text-neutral-500 hover:text-[#0A0A0A]'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-[11px] font-bold uppercase tracking-wider transition ${
+                viewMode === 'table'
+                  ? 'bg-[#0A0A0A] text-white'
+                  : 'text-neutral-500 hover:text-[#0A0A0A]'
+              }`}
+            >
+              <List className="h-3.5 w-3.5" />
+              Table
+            </button>
+          </div>
+
           <Link
             href="/scan"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow-xs transition"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 text-white text-xs font-extrabold uppercase tracking-[0.1em] transition"
           >
-            <QrCode className="h-4 w-4" />
-            Open Stock Scanner
+            <QrCode className="h-3.5 w-3.5" />
+            SCAN STOCK
           </Link>
+
           {isAdmin && (
             <Link
               href="/admin/products"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-xs transition"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-white hover:bg-neutral-100 border border-[#E5E5E5] text-[#0A0A0A] text-xs font-extrabold uppercase tracking-[0.08em] transition"
             >
-              <Settings2 className="h-4 w-4" />
-              Manage Products
+              <Settings2 className="h-3.5 w-3.5" />
+              MANAGE
             </Link>
           )}
         </div>
       </div>
 
       {loadError && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div className="rounded-md border border-[#EF4444] bg-red-50 px-4 py-3 text-xs font-semibold text-red-900">
           Failed to load inventory: {loadError}
         </div>
       )}
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-3 gap-3 sm:gap-4">
-        <button
-          type="button"
-          onClick={() => setStockFilter('all')}
-          className={`text-left p-4 rounded-xl border transition ${
-            stockFilter === 'all'
-              ? 'bg-white border-teal-500 ring-2 ring-teal-500/20'
-              : 'bg-white border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Total SKUs
-          </p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">{counts.total}</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStockFilter('low_stock')}
-          className={`text-left p-4 rounded-xl border transition ${
-            stockFilter === 'low_stock'
-              ? 'bg-white border-amber-500 ring-2 ring-amber-500/20'
-              : 'bg-white border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-            Low Stock
-          </p>
-          <p className="text-2xl font-bold text-amber-600 mt-1">{counts.low}</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStockFilter('out_of_stock')}
-          className={`text-left p-4 rounded-xl border transition ${
-            stockFilter === 'out_of_stock'
-              ? 'bg-white border-rose-500 ring-2 ring-rose-500/20'
-              : 'bg-white border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider text-rose-700">
-            Out of Stock
-          </p>
-          <p className="text-2xl font-bold text-rose-600 mt-1">{counts.out}</p>
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col md:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by product name, SKU, barcode, or category..."
-            className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-          />
+      {/* Horizontal Category Filter Pills + Search & Stock Controls */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {categories.map((cat) => {
+            const active = categoryFilter === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={`px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-[0.08em] whitespace-nowrap border transition ${
+                  active
+                    ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                    : 'bg-white text-[#0A0A0A] border-[#E5E5E5] hover:border-[#0A0A0A]'
+                }`}
+              >
+                {cat === 'all' ? 'ALL DROPS' : cat}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap gap-3">
-          <div className="relative flex-1 sm:flex-initial">
-            <Filter className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full sm:w-44 pl-9 pr-8 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-            >
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat === 'all' ? 'All Categories' : cat}
-                </option>
-              ))}
-            </select>
+        <div className="bg-white rounded-md border border-[#E5E5E5] p-3.5 flex flex-col md:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="h-4 w-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search product title, SKU, or master barcode..."
+              className="w-full pl-10 pr-4 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-xs font-semibold focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+            />
           </div>
 
-          <select
-            value={stockFilter}
-            onChange={(e) => setStockFilter(e.target.value as StockFilter)}
-            className="flex-1 sm:flex-initial sm:w-40 px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-          >
-            <option value="all">All Stock Levels</option>
-            <option value="in_stock">Healthy Stock</option>
-            <option value="low_stock">Low Stock</option>
-            <option value="out_of_stock">Out of Stock</option>
-          </select>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { key: 'all', label: `ALL (${counts.total})` },
+                { key: 'in_stock', label: 'IN STOCK' },
+                { key: 'low_stock', label: `LOW (${counts.low})` },
+                { key: 'out_of_stock', label: `OUT (${counts.out})` },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setStockFilter(item.key)}
+                className={`px-3 py-2 rounded-md text-[11px] font-extrabold uppercase tracking-wider border transition ${
+                  stockFilter === item.key
+                    ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                    : 'bg-[#F6F6F6] text-neutral-700 border-[#E5E5E5] hover:border-[#0A0A0A]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Results */}
+      {/* Empty State */}
       {filteredProducts.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center">
-          <Boxes className="h-10 w-10 text-slate-300 mx-auto mb-3" />
-          <h2 className="text-base font-semibold text-slate-800">No matching products</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Try clearing your filters or{' '}
-            {isAdmin ? 'add a product from Product Management or Scan.' : 'scanning a barcode.'}
+        <div className="bg-white rounded-md border border-[#E5E5E5] p-14 text-center">
+          <Package className="h-10 w-10 text-neutral-300 mx-auto mb-3" />
+          <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#0A0A0A]">
+            NO MATCHING PRODUCTS
+          </h2>
+          <p className="text-xs text-neutral-500 mt-1">
+            Adjust your category or stock filters to see matching items.
           </p>
         </div>
+      ) : viewMode === 'grid' ? (
+        /* Visual Streetwear Product Card Grid (2 cols mobile / 4 cols desktop) */
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {filteredProducts.map((product) => {
+            const status = getStatusMeta(product);
+            return (
+              <div
+                key={product.id}
+                className="group bg-white rounded-md border border-[#E5E5E5] hover:border-[#0A0A0A] transition flex flex-col overflow-hidden"
+              >
+                {/* 1:1 Image Container */}
+                <div className="relative aspect-square bg-[#F6F6F6] border-b border-[#E5E5E5] overflow-hidden">
+                  {product.image_url ? (
+                    <img
+                      src={product.image_url}
+                      alt={product.name}
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-neutral-300">
+                      <Package className="h-10 w-10" />
+                    </div>
+                  )}
+
+                  {/* Top-left Functional Status Pill */}
+                  <span
+                    className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-[0.08em] ${status.className}`}
+                  >
+                    {status.label}
+                  </span>
+                </div>
+
+                {/* Product Metadata */}
+                <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-neutral-500">
+                      <span className="truncate">{product.sku || product.barcode}</span>
+                      <span className="uppercase font-sans font-bold">
+                        {product.category || 'General'}
+                      </span>
+                    </div>
+                    <h3 className="font-extrabold uppercase tracking-tight text-xs sm:text-sm text-[#0A0A0A] mt-1 line-clamp-2 leading-snug">
+                      {product.name}
+                    </h3>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="flex items-baseline justify-between gap-2 pt-2 border-t border-[#E5E5E5]">
+                      <span className="text-sm sm:text-base font-extrabold text-[#0A0A0A] tabular-nums">
+                        {formatInr(product.price)}
+                      </span>
+                      <span className="text-xs font-bold uppercase tracking-wider text-neutral-600 tabular-nums">
+                        {product.stock_quantity} UNITS
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <Link
+                        href={`/barcodes?productId=${encodeURIComponent(product.id)}`}
+                        className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-sm bg-[#0A0A0A] hover:bg-neutral-800 text-white text-[10px] font-extrabold uppercase tracking-wider transition"
+                      >
+                        <QrCode className="h-3 w-3" />
+                        Print QRs
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setActiveProductForUnits(product)}
+                        className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-sm bg-[#F6F6F6] hover:bg-neutral-200 border border-[#E5E5E5] text-[#0A0A0A] text-[10px] font-extrabold uppercase tracking-wider transition"
+                      >
+                        <Eye className="h-3 w-3" />
+                        View Units
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : (
-        <>
-          {/* Desktop Table */}
-          <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-3.5 px-4">Product</th>
-                    <th className="py-3.5 px-4">SKU / Barcode</th>
-                    <th className="py-3.5 px-4">Category</th>
-                    <th className="py-3.5 px-4 text-right">Unit Price</th>
-                    <th className="py-3.5 px-4">Stock Level</th>
-                    <th className="py-3.5 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
-                  {filteredProducts.map((product) => (
-                    <tr key={product.id} className="hover:bg-slate-50/80 transition">
-                      <td className="py-3.5 px-4">
+        /* Compact Table View */
+        <div className="bg-white rounded-md border border-[#E5E5E5] overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#F6F6F6] border-b border-[#E5E5E5] text-[10px] font-extrabold uppercase tracking-[0.12em] text-neutral-500">
+                  <th className="py-3.5 px-4">Product</th>
+                  <th className="py-3.5 px-4">SKU / Barcode</th>
+                  <th className="py-3.5 px-4">Category</th>
+                  <th className="py-3.5 px-4 text-right">Price (₹)</th>
+                  <th className="py-3.5 px-4">Status / Qty</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5E5E5] text-sm">
+                {filteredProducts.map((product) => {
+                  const status = getStatusMeta(product);
+                  return (
+                    <tr key={product.id} className="hover:bg-[#F6F6F6]/70 transition">
+                      <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           {product.image_url ? (
                             <img
                               src={product.image_url}
                               alt={product.name}
-                              className="h-11 w-11 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
+                              className="h-10 w-10 rounded-sm object-cover border border-[#E5E5E5] shrink-0"
                             />
                           ) : (
-                            <div className="h-11 w-11 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
-                              <Package className="h-5 w-5" />
+                            <div className="h-10 w-10 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] flex items-center justify-center text-neutral-400 shrink-0">
+                              <Package className="h-4 w-4" />
                             </div>
                           )}
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-900 truncate max-w-xs">
-                              {product.name}
-                            </p>
-                            {product.description && (
-                              <p className="text-xs text-slate-500 truncate max-w-xs">
-                                {product.description}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-xs text-slate-600">
-                        <div className="font-semibold text-slate-800">{product.sku}</div>
-                        <div className="text-slate-500">{product.barcode}</div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className="inline-flex px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700">
-                          {product.category}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-semibold text-slate-800 tabular-nums">
-                        ${Number(product.price).toFixed(2)}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="flex flex-col items-start gap-0.5">
-                          {renderStockBadge(product)}
-                          <span className="text-[11px] text-slate-400 pl-1">
-                            Reorder at ≤ {product.reorder_level}
+                          <span className="font-extrabold uppercase tracking-tight text-xs text-[#0A0A0A]">
+                            {product.name}
                           </span>
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-2">
+                      <td className="py-3 px-4 font-mono text-xs text-neutral-600">
+                        <div className="font-bold text-[#0A0A0A]">{product.sku || '—'}</div>
+                        <div className="text-[11px]">{product.barcode}</div>
+                      </td>
+                      <td className="py-3 px-4 text-xs font-bold uppercase text-neutral-600">
+                        {product.category || 'General'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-extrabold tabular-nums text-[#0A0A0A]">
+                        {formatInr(product.price)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase ${status.className}`}
+                          >
+                            {status.label}
+                          </span>
+                          <span className="font-mono text-xs font-bold tabular-nums">
+                            {product.stock_quantity}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setActiveProductForUnits(product)}
+                            className="px-2.5 py-1.5 rounded-sm border border-[#E5E5E5] hover:border-[#0A0A0A] text-[10px] font-extrabold uppercase tracking-wider"
+                          >
+                            View Units
+                          </button>
                           <Link
                             href={`/barcodes?productId=${encodeURIComponent(product.id)}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 transition"
-                            title="Print Barcode Label"
+                            className="px-2.5 py-1.5 rounded-sm bg-[#0A0A0A] text-white text-[10px] font-extrabold uppercase tracking-wider"
                           >
-                            <Barcode className="h-3.5 w-3.5" />
-                            Label
+                            Print QRs
                           </Link>
                         </div>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-
-          {/* Mobile Cards */}
-          <div className="md:hidden space-y-3">
-            {filteredProducts.map((product) => (
-              <div
-                key={product.id}
-                className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs"
-              >
-                <div className="flex items-start gap-3">
-                  {product.image_url ? (
-                    <img
-                      src={product.image_url}
-                      alt={product.name}
-                      className="h-14 w-14 rounded-lg object-cover border border-slate-200 shrink-0"
-                    />
-                  ) : (
-                    <div className="h-14 w-14 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
-                      <Package className="h-6 w-6" />
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-semibold text-slate-900 text-sm leading-snug">
-                        {product.name}
-                      </h3>
-                      <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
-                        ${Number(product.price).toFixed(2)}
-                      </span>
-                    </div>
-                    <p className="text-xs font-mono text-slate-500 mt-0.5">
-                      {product.sku} · {product.barcode}
-                    </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      {renderStockBadge(product)}
-                      <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                        {product.category}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-xs text-slate-400">
-                    Reorder level: {product.reorder_level}
-                  </span>
-                  <Link
-                    href={`/barcodes?productId=${encodeURIComponent(product.id)}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
-                  >
-                    <Barcode className="h-3.5 w-3.5" />
-                    Print Label
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
+        </div>
       )}
+
+      <SerializedUnitsDrawer
+        product={activeProductForUnits}
+        onClose={() => setActiveProductForUnits(null)}
+      />
     </div>
   );
 }

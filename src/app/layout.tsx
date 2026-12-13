@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'StockPulse — Inventory & Barcode Management',
+  title: 'STOCKPULSE — Serialized Inventory & Barcode Operations',
   description:
-    'Full-stack inventory management, dual-mode barcode scanning, and printable label system.',
+    'High-contrast streetwear & sportswear inventory operations with strict single-use QR/barcode serialization.',
 };
 
 export default function RootLayout({
@@ -14,7 +14,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900 font-sans">
+      <body className="min-h-screen bg-[#F6F6F6] text-[#0A0A0A] font-sans">
         {children}
       </body>
     </html>

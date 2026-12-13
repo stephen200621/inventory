@@ -5,8 +5,12 @@ import type { Product } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
-export default async function InventoryPage() {
-  const profile = await requireAuth();
+export default async function InventoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const [profile, params] = await Promise.all([requireAuth(), searchParams]);
   const supabase = await createClient();
 
   const { data: products, error } = await supabase
@@ -18,6 +22,7 @@ export default async function InventoryPage() {
     <InventoryView
       initialProducts={(products || []) as Product[]}
       isAdmin={profile.role === 'admin'}
+      initialQuery={params.q || ''}
       loadError={error?.message || null}
     />
   );

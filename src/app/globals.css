@@ -1,13 +1,23 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    --canvas: #f6f6f6;
+    --surface: #ffffff;
+    --ink: #0a0a0a;
+    --border-hairline: #e5e5e5;
+  }
+
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    background-color: #f6f6f6;
+    color: #0a0a0a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 }
 
 /* ==========================================================================
-   Barcode Label Print Rules (Thermal 50x25mm & A4 Sticker Sheets)
+   Barcode & QR Label Print Rules (Thermal 50x25mm & A4 Sticker Sheets)
    ========================================================================== */
 @media print {
   body {
@@ -59,7 +69,7 @@
   }
 
   .a4-label {
-    border: 0.25mm dashed #cbd5e1 !important;
+    border: 0.25mm dashed #d4d4d4 !important;
     padding: 2.5mm !important;
     display: flex !important;
     flex-direction: column !important;

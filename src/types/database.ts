@@ -2,9 +2,9 @@ export type UserRole = 'admin' | 'staff';
 
 export type TransactionType = 'stock_in' | 'stock_out' | 'adjustment';
 
-export type BarcodeFormat = 'CODE128' | 'EAN13';
+export type BarcodeFormat = 'QRCODE' | 'CODE128' | 'EAN13';
 
-export type UnitBarcodeStatus = 'in_stock' | 'stocked_out';
+export type UnitStatus = 'in_stock' | 'stocked_out';
 
 export interface Profile {
   id: string;
@@ -31,16 +31,18 @@ export interface Product {
   updated_at: string;
 }
 
-export interface ProductUnit {
+export interface InventoryUnit {
   id: string;
   product_id: string;
-  unit_barcode: string;
-  status: UnitBarcodeStatus;
-  created_by: string | null;
+  unit_code: string;
+  status: UnitStatus;
+  stocked_in_by: string | null;
+  stocked_in_at: string;
   stocked_out_by: string | null;
   stocked_out_at: string | null;
-  created_at: string;
   product?: Product | null;
+  stocked_in_profile?: Pick<Profile, 'id' | 'full_name' | 'email'> | null;
+  stocked_out_profile?: Pick<Profile, 'id' | 'full_name' | 'email'> | null;
 }
 
 export interface InventoryTransaction {
@@ -49,6 +51,7 @@ export interface InventoryTransaction {
   user_id: string | null;
   change_amount: number;
   type: TransactionType;
+  unit_code: string | null;
   note: string | null;
   created_at: string;
   product?: Pick<Product, 'id' | 'name' | 'sku' | 'barcode'> | null;
@@ -64,6 +67,13 @@ export interface BarcodeLog {
   created_at: string;
   product?: Pick<Product, 'id' | 'name' | 'sku' | 'barcode'> | null;
   profile?: Pick<Profile, 'id' | 'full_name' | 'email'> | null;
+}
+
+export interface ScanUnitResult {
+  product_id: string;
+  product_name: string;
+  unit_code: string;
+  new_stock: number;
 }
 
 export interface AdjustStockResponse {

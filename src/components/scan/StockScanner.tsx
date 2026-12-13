@@ -3,15 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { generateInternalSku } from '@/lib/barcode';
+import { formatInr } from '@/lib/format';
 import { playScanErrorSound, playScanSuccessSound } from '@/lib/sound';
 import type {
-  AdjustStockResponse,
   BarcodeLookupResult,
+  InventoryUnit,
   Product,
-  ProductUnit,
+  ScanUnitResult,
 } from '@/types/database';
 import {
-  AlertCircle,
+  AlertOctagon,
   ArrowDownCircle,
   ArrowUpCircle,
   Camera,
@@ -21,7 +22,6 @@ import {
   Loader2,
   Lock,
   Package,
-  PlusCircle,
   RefreshCw,
   Search,
   Sparkles,
@@ -31,19 +31,29 @@ import {
 } from 'lucide-react';
 
 type ScanMode = 'stock_in' | 'stock_out' | 'lookup';
+type FeedBadge = 'STOCKED IN' | 'STOCKED OUT' | 'DUPLICATE BLOCKED' | 'ERROR' | 'INFO';
 
 interface SessionLogItem {
   id: string;
   time: string;
-  barcode: string;
+  code: string;
   title: string;
   detail: string;
-  status: 'success' | 'error' | 'info';
+  badge: FeedBadge;
 }
 
-export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
+export default function StockScanner({
+  isAdmin,
+  products: initialProducts,
+}: {
+  isAdmin: boolean;
+  products: Product[];
+}) {
+  const [products, setProducts] = useState<Product[]>(initialProducts);
   const [mode, setMode] = useState<ScanMode>('stock_in');
-  const [quantity, setQuantity] = useState<number>(1);
+  const [selectedProductId, setSelectedProductId] = useState<string>(
+    initialProducts[0]?.id || ''
+  );
   const [note, setNote] = useState('');
   const [manualCode, setManualCode] = useState('');
   const [keepFocus, setKeepFocus] = useState(true);
@@ -58,7 +68,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
 
   // Lookup / Add Product state
   const [foundProduct, setFoundProduct] = useState<Product | null>(null);
-  const [foundUnit, setFoundUnit] = useState<ProductUnit | null>(null);
+  const [foundUnit, setFoundUnit] = useState<InventoryUnit | null>(null);
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
   const [lookupData, setLookupData] = useState<BarcodeLookupResult | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -69,17 +79,20 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
   const [newCategory, setNewCategory] = useState('General');
   const [newDescription, setNewDescription] = useState('');
   const [newPrice, setNewPrice] = useState('0.00');
-  const [newStock, setNewStock] = useState('1');
+  const [newStock, setNewStock] = useState('0');
   const [newReorder, setNewReorder] = useState('5');
   const [newImageUrl, setNewImageUrl] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
 
-  // Feedback & session log
-  const [banner, setBanner] = useState<{
-    type: 'success' | 'error' | 'info';
+  // Instant tactile scan result card & live feed
+  const [resultCard, setResultCard] = useState<{
+    tone: 'emerald' | 'dark' | 'crimson' | 'amber';
+    badge: string;
     title: string;
+    code: string;
     message: string;
+    newStock?: number;
   } | null>(null);
   const [sessionLogs, setSessionLogs] = useState<SessionLogItem[]>([]);
 
@@ -87,29 +100,25 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
   const scannerInstanceRef = useRef<{
     stop: () => Promise<void>;
     clear: () => void;
-    isScanning?: boolean;
   } | null>(null);
   const lastScanRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
   const processingRef = useRef(false);
 
-  const pushLog = useCallback(
-    (entry: Omit<SessionLogItem, 'id' | 'time'>) => {
-      const now = new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
-      setSessionLogs((prev) => [
-        {
-          ...entry,
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          time: now,
-        },
-        ...prev.slice(0, 19),
-      ]);
-    },
-    []
-  );
+  const pushLog = useCallback((entry: Omit<SessionLogItem, 'id' | 'time'>) => {
+    const now = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    setSessionLogs((prev) => [
+      {
+        ...entry,
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        time: now,
+      },
+      ...prev.slice(0, 29),
+    ]);
+  }, []);
 
   const runLookupAndPrefill = useCallback(
     async (barcode: string) => {
@@ -120,50 +129,53 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
 
       const supabase = createClient();
 
-      // 1. Check serialized unit barcodes first
+      // 1. Check serialized inventory_units first
       const { data: unitRow } = await supabase
-        .from('product_units')
+        .from('inventory_units')
         .select('*, product:products(*)')
-        .eq('unit_barcode', barcode)
+        .eq('unit_code', barcode)
         .maybeSingle();
 
-      if (unitRow && (unitRow as ProductUnit).product) {
-        const typedUnit = unitRow as ProductUnit;
+      if (unitRow && (unitRow as InventoryUnit).product) {
+        const typedUnit = unitRow as InventoryUnit;
         const parent = typedUnit.product as Product;
         setFoundUnit(typedUnit);
         setFoundProduct(parent);
 
         if (typedUnit.status === 'stocked_out') {
           if (soundEnabled) playScanErrorSound();
-          setBanner({
-            type: 'error',
-            title: `${parent.name} — Retired Barcode`,
-            message: `Unit barcode ${barcode} was already stocked out${
-              typedUnit.stocked_out_at
-                ? ` on ${new Date(typedUnit.stocked_out_at).toLocaleString()}`
-                : ''
-            } and cannot be used again.`,
+          const msg = `Code ${barcode} was stocked out on ${new Date(
+            typedUnit.stocked_out_at || typedUnit.stocked_in_at
+          ).toLocaleString()} and cannot be reused.`;
+          setResultCard({
+            tone: 'crimson',
+            badge: 'RETIRED UNIT',
+            title: parent.name,
+            code: barcode,
+            message: msg,
+            newStock: parent.stock_quantity,
           });
           pushLog({
-            barcode,
+            code: barcode,
             title: parent.name,
-            detail: 'Retired unit barcode (already stocked out)',
-            status: 'error',
+            detail: 'Already stocked out (retired)',
+            badge: 'DUPLICATE BLOCKED',
           });
         } else {
           if (soundEnabled) playScanSuccessSound();
-          setBanner({
-            type: 'success',
-            title: `${parent.name} (Unit Ready)`,
-            message: `Serialized unit ${barcode} is in stock · Parent total: ${parent.stock_quantity} · $${Number(
-              parent.price
-            ).toFixed(2)}`,
+          setResultCard({
+            tone: 'emerald',
+            badge: 'IN STOCK UNIT',
+            title: parent.name,
+            code: barcode,
+            message: `Active serialized unit · ${formatInr(parent.price)}`,
+            newStock: parent.stock_quantity,
           });
           pushLog({
-            barcode,
+            code: barcode,
             title: parent.name,
-            detail: `Serialized unit ready (Parent stock: ${parent.stock_quantity})`,
-            status: 'info',
+            detail: `Active unit (Total stock: ${parent.stock_quantity})`,
+            badge: 'INFO',
           });
         }
         return;
@@ -179,23 +191,24 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
       if (existing) {
         setFoundProduct(existing as Product);
         if (soundEnabled) playScanSuccessSound();
-        setBanner({
-          type: 'success',
+        setResultCard({
+          tone: 'emerald',
+          badge: 'CATALOG MATCH',
           title: existing.name,
-          message: `SKU ${existing.sku || '—'} · In stock: ${existing.stock_quantity} · $${Number(
-            existing.price
-          ).toFixed(2)}`,
+          code: barcode,
+          message: `SKU ${existing.sku || '—'} · ${formatInr(existing.price)}`,
+          newStock: existing.stock_quantity,
         });
         pushLog({
-          barcode,
+          code: barcode,
           title: existing.name,
-          detail: `Looked up (Stock: ${existing.stock_quantity})`,
-          status: 'info',
+          detail: `Catalog SKU (${existing.stock_quantity} in stock)`,
+          badge: 'INFO',
         });
         return;
       }
 
-      // Not in local inventory -> query public barcode lookup API
+      // 3. Unknown barcode -> query public APIs for auto-fill
       setUnknownBarcode(barcode);
       setLookupLoading(true);
       setNewSku(generateInternalSku());
@@ -203,7 +216,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
       setNewCategory('General');
       setNewDescription('');
       setNewPrice('0.00');
-      setNewStock('1');
+      setNewStock('0');
       setNewReorder('5');
       setNewImageUrl(null);
 
@@ -218,41 +231,45 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
           setNewDescription(data.description || '');
           setNewImageUrl(data.imageUrl || null);
           if (soundEnabled) playScanSuccessSound();
-          setBanner({
-            type: 'info',
-            title: 'External Product Match Found',
+          setResultCard({
+            tone: 'amber',
+            badge: 'EXTERNAL MATCH',
+            title: data.name || barcode,
+            code: barcode,
             message: `Auto-filled from ${
               data.source === 'openfoodfacts' ? 'Open Food Facts' : 'UPCitemdb'
-            }. Review details below.`,
+            }. Review and save below.`,
           });
           pushLog({
-            barcode,
+            code: barcode,
             title: data.name || barcode,
             detail: `Auto-filled from ${data.source}`,
-            status: 'info',
+            badge: 'INFO',
           });
         } else {
           if (soundEnabled) playScanErrorSound();
-          setBanner({
-            type: 'info',
-            title: 'New Barcode Detected',
-            message:
-              data.message ||
-              'Not found in public APIs. Enter product details manually below.',
+          setResultCard({
+            tone: 'amber',
+            badge: 'NEW PRODUCT',
+            title: 'Unregistered Barcode',
+            code: barcode,
+            message: data.message || 'Not found in public databases. Enter product details manually.',
           });
           pushLog({
-            barcode,
+            code: barcode,
             title: 'Unknown Barcode',
             detail: 'Ready for manual entry',
-            status: 'info',
+            badge: 'INFO',
           });
         }
       } catch {
         if (soundEnabled) playScanErrorSound();
-        setBanner({
-          type: 'error',
-          title: 'Lookup Failed',
-          message: 'Could not reach barcode lookup service. Enter product details manually.',
+        setResultCard({
+          tone: 'crimson',
+          badge: 'LOOKUP ERROR',
+          title: 'Lookup Unavailable',
+          code: barcode,
+          message: 'Could not reach barcode lookup API. Enter details manually.',
         });
       } finally {
         setLookupLoading(false);
@@ -266,8 +283,9 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
       const code = rawCode.trim();
       if (!code || processingRef.current) return;
 
+      // 2-second per-code cooldown prevents rapid duplicate camera scans
       const now = Date.now();
-      if (lastScanRef.current.code === code && now - lastScanRef.current.at < 1600) {
+      if (lastScanRef.current.code === code && now - lastScanRef.current.at < 2000) {
         return;
       }
       lastScanRef.current = { code, at: now };
@@ -281,72 +299,140 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
           return;
         }
 
-        const qty = Math.max(1, Math.floor(quantity || 1));
-        const res = await fetch('/api/stock/adjust', {
+        if (mode === 'stock_in') {
+          const res = await fetch('/api/units/scan-in', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              unitCode: code,
+              productId: selectedProductId || undefined,
+              note: note.trim(),
+            }),
+          });
+
+          const payload = (await res.json()) as {
+            result?: ScanUnitResult;
+            error?: string;
+            code?: string;
+          };
+
+          if (!res.ok || !payload.result) {
+            if (soundEnabled) playScanErrorSound();
+            const isDup = res.status === 409 || payload.code === 'DUPLICATE_STOCK_IN';
+            const errMsg = payload.error || 'Stock-In blocked';
+            setResultCard({
+              tone: 'crimson',
+              badge: isDup ? 'DUPLICATE BLOCKED' : 'STOCK-IN ERROR',
+              title: isDup ? 'Already Scanned Code' : 'Stock-In Rejected',
+              code,
+              message: errMsg,
+            });
+            pushLog({
+              code,
+              title: isDup ? 'Duplicate Stock-In Blocked' : 'Stock-In Failed',
+              detail: errMsg,
+              badge: isDup ? 'DUPLICATE BLOCKED' : 'ERROR',
+            });
+            return;
+          }
+
+          const result = payload.result;
+          if (soundEnabled) playScanSuccessSound();
+          setProducts((prev) =>
+            prev.map((p) =>
+              p.id === result.product_id ? { ...p, stock_quantity: result.new_stock } : p
+            )
+          );
+          setResultCard({
+            tone: 'emerald',
+            badge: 'STOCKED IN (+1)',
+            title: result.product_name,
+            code: result.unit_code,
+            message: `Registered single-use unit. New stock: ${result.new_stock} units.`,
+            newStock: result.new_stock,
+          });
+          pushLog({
+            code: result.unit_code,
+            title: result.product_name,
+            detail: `+1 unit → Stock: ${result.new_stock}`,
+            badge: 'STOCKED IN',
+          });
+          return;
+        }
+
+        // mode === 'stock_out'
+        const res = await fetch('/api/units/scan-out', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            barcode: code,
-            change: mode === 'stock_in' ? qty : -qty,
-            type: mode,
+            unitCode: code,
             note: note.trim(),
           }),
         });
 
         const payload = (await res.json()) as {
-          result?: AdjustStockResponse;
+          result?: ScanUnitResult;
           error?: string;
+          code?: string;
         };
 
         if (!res.ok || !payload.result) {
           if (soundEnabled) playScanErrorSound();
-          const errMsg = payload.error || 'Failed to adjust stock';
-          setBanner({
-            type: 'error',
-            title: res.status === 404 ? `Unknown Barcode: ${code}` : 'Stock Update Blocked',
+          const isDup = res.status === 409 || payload.code === 'DUPLICATE_STOCK_OUT';
+          const errMsg = payload.error || 'Stock-Out blocked';
+          setResultCard({
+            tone: 'crimson',
+            badge: isDup ? 'DUPLICATE BLOCKED' : 'STOCK-OUT ERROR',
+            title: isDup
+              ? 'Already Stocked Out'
+              : res.status === 404
+                ? 'Unregistered Code'
+                : 'Stock-Out Rejected',
+            code,
             message: errMsg,
           });
-          if (res.status === 404) {
-            setUnknownBarcode(code);
-          }
           pushLog({
-            barcode: code,
-            title: res.status === 404 ? 'Not in catalog' : 'Adjustment failed',
+            code,
+            title: isDup ? 'Duplicate Stock-Out Blocked' : 'Stock-Out Failed',
             detail: errMsg,
-            status: 'error',
+            badge: isDup ? 'DUPLICATE BLOCKED' : 'ERROR',
           });
           return;
         }
 
         const result = payload.result;
-        setUnknownBarcode(null);
         if (soundEnabled) playScanSuccessSound();
-        const sign = result.change_amount > 0 ? `+${result.change_amount}` : `${result.change_amount}`;
-        const prevStock = result.new_stock - result.change_amount;
-        setBanner({
-          type: 'success',
-          title: `${result.product_name} (${sign})`,
-          message: `Stock updated: ${prevStock} → ${result.new_stock} units`,
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.id === result.product_id ? { ...p, stock_quantity: result.new_stock } : p
+          )
+        );
+        setResultCard({
+          tone: 'dark',
+          badge: 'STOCKED OUT (-1)',
+          title: result.product_name,
+          code: result.unit_code,
+          message: `Unit retired permanently. Remaining stock: ${result.new_stock} units.`,
+          newStock: result.new_stock,
         });
         pushLog({
-          barcode: code,
+          code: result.unit_code,
           title: result.product_name,
-          detail: `${sign} units → New stock: ${result.new_stock}`,
-          status: 'success',
+          detail: `-1 unit → Stock: ${result.new_stock}`,
+          badge: 'STOCKED OUT',
         });
       } finally {
         processingRef.current = false;
         setProcessing(false);
         setManualCode('');
         if (keepFocus && mode !== 'lookup') {
-          setTimeout(() => inputRef.current?.focus(), 50);
+          setTimeout(() => inputRef.current?.focus(), 60);
         }
       }
     },
-    [keepFocus, mode, note, pushLog, quantity, runLookupAndPrefill, soundEnabled]
+    [keepFocus, mode, note, pushLog, runLookupAndPrefill, selectedProductId, soundEnabled]
   );
 
-  // Ref keeps latest callback for html5-qrcode listener without restarting camera
   const handleScanRef = useRef(handleScanCode);
   useEffect(() => {
     handleScanRef.current = handleScanCode;
@@ -379,7 +465,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
         const { Html5Qrcode } = await import('html5-qrcode');
         const available = await Html5Qrcode.getCameras();
         if (!available || available.length === 0) {
-          setCameraError('No camera device found on this device.');
+          setCameraError('No camera device detected on this device.');
           return;
         }
 
@@ -397,13 +483,13 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
           targetId,
           {
             fps: 10,
-            qrbox: { width: 260, height: 140 },
+            qrbox: { width: 240, height: 180 },
           },
           (decodedText) => {
             void handleScanRef.current(decodedText);
           },
           () => {
-            // Ignore per-frame decode misses
+            // ignore frame decode misses
           }
         );
 
@@ -426,7 +512,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
     };
   }, [stopCamera]);
 
-  // Auto-focus keyboard-wedge input when in stock_in / stock_out modes
   useEffect(() => {
     if (keepFocus && mode !== 'lookup') {
       inputRef.current?.focus();
@@ -441,16 +526,15 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('stem', newSku || unknownBarcode || 'product');
-      const res = await fetch('/api/admin/upload', {
-        method: 'POST',
-        body: formData,
-      });
+      const res = await fetch('/api/admin/upload', { method: 'POST', body: formData });
       const data = (await res.json()) as { publicUrl?: string; error?: string };
       if (!res.ok || !data.publicUrl) {
-        setBanner({
-          type: 'error',
-          title: 'Image Upload Failed',
-          message: data.error || 'Could not upload image',
+        setResultCard({
+          tone: 'crimson',
+          badge: 'UPLOAD FAILED',
+          title: 'Image Upload Error',
+          code: unknownBarcode || '',
+          message: data.error || 'Could not upload image.',
         });
         return;
       }
@@ -485,284 +569,153 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
       const data = (await res.json()) as { product?: Product; error?: string };
       if (!res.ok || !data.product) {
         if (soundEnabled) playScanErrorSound();
-        setBanner({
-          type: 'error',
+        setResultCard({
+          tone: 'crimson',
+          badge: 'SAVE FAILED',
           title: 'Could Not Save Product',
-          message: data.error || 'Failed to create product',
+          code: unknownBarcode,
+          message: data.error || 'Failed to create product.',
         });
         return;
       }
 
       if (soundEnabled) playScanSuccessSound();
+      setProducts((prev) => [data.product!, ...prev]);
+      setSelectedProductId(data.product.id);
       setFoundProduct(data.product);
       setUnknownBarcode(null);
-      setBanner({
-        type: 'success',
-        title: `Added "${data.product.name}"`,
-        message: `Saved to catalog with ${data.product.stock_quantity} units in stock.`,
+      setResultCard({
+        tone: 'emerald',
+        badge: 'PRODUCT CREATED',
+        title: data.product.name,
+        code: data.product.barcode,
+        message: `Saved to catalog · ${formatInr(data.product.price)}`,
+        newStock: data.product.stock_quantity,
       });
       pushLog({
-        barcode: data.product.barcode,
+        code: data.product.barcode,
         title: data.product.name,
-        detail: `Created product (Stock: ${data.product.stock_quantity})`,
-        status: 'success',
+        detail: `Added to catalog (Stock: ${data.product.stock_quantity})`,
+        badge: 'INFO',
       });
     } finally {
       setSavingProduct(false);
     }
   }
 
+  function feedBadgeClasses(badge: FeedBadge): string {
+    switch (badge) {
+      case 'STOCKED IN':
+        return 'bg-emerald-500 text-white';
+      case 'STOCKED OUT':
+        return 'bg-[#0A0A0A] text-white';
+      case 'DUPLICATE BLOCKED':
+        return 'bg-[#EF4444] text-white';
+      case 'ERROR':
+        return 'bg-rose-100 text-rose-800 border border-rose-300';
+      default:
+        return 'bg-[#F6F6F6] text-[#0A0A0A] border border-[#E5E5E5]';
+    }
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Page Header + Segmented Pill Switcher */}
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Dual-Mode Stock Scanner
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Scan with a USB/Bluetooth handheld scanner or live device camera.
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
+            STRICT SINGLE-USE SERIALIZATION
           </p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
+            UNIT SCANNER TERMINAL
+          </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setSoundEnabled((prev) => !prev)}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 self-start"
-        >
-          {soundEnabled ? (
-            <>
-              <Volume2 className="h-4 w-4 text-teal-600" />
-              Scan Audio On
-            </>
-          ) : (
-            <>
-              <VolumeX className="h-4 w-4 text-slate-400" />
-              Audio Muted
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* Mode Switcher */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            setMode('stock_in');
-            setFoundProduct(null);
-            setUnknownBarcode(null);
-          }}
-          className={`flex items-center gap-3 p-4 rounded-xl border text-left transition ${
-            mode === 'stock_in'
-              ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
-              : 'bg-white text-slate-700 border-slate-200 hover:border-teal-400'
-          }`}
-        >
-          <ArrowUpCircle className="h-6 w-6 shrink-0" />
-          <div>
-            <div className="font-semibold text-sm">Stock-In (+Qty)</div>
-            <div
-              className={`text-xs ${mode === 'stock_in' ? 'text-teal-100' : 'text-slate-500'}`}
-            >
-              Receive incoming inventory
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMode('stock_out');
-            setFoundProduct(null);
-            setUnknownBarcode(null);
-          }}
-          className={`flex items-center gap-3 p-4 rounded-xl border text-left transition ${
-            mode === 'stock_out'
-              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-              : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
-          }`}
-        >
-          <ArrowDownCircle className="h-6 w-6 shrink-0" />
-          <div>
-            <div className="font-semibold text-sm">Stock-Out (-Qty)</div>
-            <div
-              className={`text-xs ${mode === 'stock_out' ? 'text-slate-300' : 'text-slate-500'}`}
-            >
-              Dispatch or sell items
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMode('lookup')}
-          className={`flex items-center gap-3 p-4 rounded-xl border text-left transition ${
-            mode === 'lookup'
-              ? 'bg-teal-800 text-white border-teal-800 shadow-sm'
-              : 'bg-white text-slate-700 border-slate-200 hover:border-teal-400'
-          }`}
-        >
-          <Search className="h-6 w-6 shrink-0" />
-          <div>
-            <div className="font-semibold text-sm">
-              {isAdmin ? 'Lookup / Add Product' : 'Lookup Product'}
-            </div>
-            <div
-              className={`text-xs ${mode === 'lookup' ? 'text-teal-100' : 'text-slate-500'}`}
-            >
-              {isAdmin ? 'Inspect or auto-fill new SKU' : 'Check stock & item details'}
-            </div>
-          </div>
-        </button>
-      </div>
-
-      {/* Status Feedback Banner */}
-      {banner && (
-        <div
-          className={`rounded-xl border px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
-            banner.type === 'success'
-              ? 'bg-teal-50 border-teal-200 text-teal-900'
-              : banner.type === 'error'
-                ? 'bg-rose-50 border-rose-200 text-rose-900'
-                : 'bg-sky-50 border-sky-200 text-sky-900'
-          }`}
-        >
-          <div className="flex items-start gap-3">
-            {banner.type === 'success' ? (
-              <CheckCircle2 className="h-5 w-5 text-teal-600 shrink-0 mt-0.5" />
-            ) : banner.type === 'error' ? (
-              <AlertCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
-            ) : (
-              <Sparkles className="h-5 w-5 text-sky-600 shrink-0 mt-0.5" />
-            )}
-            <div>
-              <p className="font-semibold text-sm">{banner.title}</p>
-              <p className="text-xs opacity-90 mt-0.5">{banner.message}</p>
-            </div>
-          </div>
-
-          {banner.type === 'error' && unknownBarcode && isAdmin && mode !== 'lookup' && (
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Bold Segmented Pill Switcher */}
+          <div className="inline-flex bg-white border border-[#E5E5E5] p-1 rounded-md">
             <button
               type="button"
               onClick={() => {
-                setMode('lookup');
-                void runLookupAndPrefill(unknownBarcode);
+                setMode('stock_in');
+                setFoundProduct(null);
+                setFoundUnit(null);
+                setUnknownBarcode(null);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 shrink-0"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-extrabold uppercase tracking-[0.08em] transition ${
+                mode === 'stock_in'
+                  ? 'bg-[#0A0A0A] text-white'
+                  : 'text-neutral-500 hover:text-[#0A0A0A]'
+              }`}
             >
-              <PlusCircle className="h-3.5 w-3.5" />
-              Lookup &amp; Add Barcode
+              <ArrowUpCircle className="h-3.5 w-3.5" />
+              STOCK IN
             </button>
-          )}
-        </div>
-      )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Handheld Wedge + Camera */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Keyboard Wedge Input Card */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Keyboard className="h-5 w-5 text-teal-600" />
-                <h2 className="font-semibold text-slate-900 text-sm">
-                  USB / Bluetooth Handheld Scanner &amp; Manual Entry
-                </h2>
-              </div>
-              {mode !== 'lookup' && (
-                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={keepFocus}
-                    onChange={(e) => setKeepFocus(e.target.checked)}
-                    className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                  />
-                  Auto-focus
-                </label>
-              )}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleScanCode(manualCode);
+            <button
+              type="button"
+              onClick={() => {
+                setMode('stock_out');
+                setFoundProduct(null);
+                setFoundUnit(null);
+                setUnknownBarcode(null);
               }}
-              className="flex flex-col sm:flex-row gap-2.5"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-extrabold uppercase tracking-[0.08em] transition ${
+                mode === 'stock_out'
+                  ? 'bg-[#0A0A0A] text-white'
+                  : 'text-neutral-500 hover:text-[#0A0A0A]'
+              }`}
             >
-              <input
-                ref={inputRef}
-                type="text"
-                value={manualCode}
-                onChange={(e) => setManualCode(e.target.value)}
-                placeholder="Scan barcode here or type code & press Enter..."
-                className="flex-1 px-4 py-2.5 rounded-lg border border-slate-300 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-              />
-              <button
-                type="submit"
-                disabled={processing || !manualCode.trim()}
-                className="px-5 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0"
-              >
-                {processing && <Loader2 className="h-4 w-4 animate-spin" />}
-                Submit Scan
-              </button>
-            </form>
+              <ArrowDownCircle className="h-3.5 w-3.5" />
+              STOCK OUT
+            </button>
 
-            {mode !== 'lookup' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Quantity per Scan
-                  </label>
-                  <div className="flex items-center gap-2">
-                    {[1, 5, 10].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setQuantity(preset)}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border ${
-                          quantity === preset
-                            ? 'bg-teal-50 border-teal-500 text-teal-800'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {mode === 'stock_in' ? `+${preset}` : `-${preset}`}
-                      </button>
-                    ))}
-                    <input
-                      type="number"
-                      min={1}
-                      max={10000}
-                      value={quantity}
-                      onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-20 px-2.5 py-1.5 rounded-md border border-slate-300 text-sm font-semibold text-center"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Optional Audit Note
-                  </label>
-                  <input
-                    type="text"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="e.g. PO #1042 or shelf restock"
-                    className="w-full px-3 py-1.5 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => setMode('lookup')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-extrabold uppercase tracking-[0.08em] transition ${
+                mode === 'lookup'
+                  ? 'bg-[#0A0A0A] text-white'
+                  : 'text-neutral-500 hover:text-[#0A0A0A]'
+              }`}
+            >
+              <Search className="h-3.5 w-3.5" />
+              {isAdmin ? 'ADD PRODUCT' : 'LOOKUP'}
+            </button>
           </div>
 
-          {/* Camera Scanner Card */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((prev) => !prev)}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-md border border-[#E5E5E5] bg-white hover:border-[#0A0A0A] text-xs font-bold uppercase tracking-wider transition"
+          >
+            {soundEnabled ? (
+              <>
+                <Volume2 className="h-3.5 w-3.5 text-emerald-600" />
+                AUDIO ON
+              </>
+            ) : (
+              <>
+                <VolumeX className="h-3.5 w-3.5 text-neutral-400" />
+                MUTED
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Sharp Split Layout: Left = Dark Camera Frame + Wedge Input, Right = Tactile Result + Feed */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* Dark-Framed Camera Viewfinder */}
+          <div className="bg-[#0A0A0A] text-white rounded-md border border-[#0A0A0A] overflow-hidden">
+            <div className="px-4 py-3 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Camera className="h-5 w-5 text-teal-600" />
-                <h2 className="font-semibold text-slate-900 text-sm">
-                  Live Camera Barcode Scanner
-                </h2>
+                <Camera className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs font-extrabold uppercase tracking-[0.1em]">
+                  OPTICAL VIEWFINDER · 2S DEBOUNCE LOCK
+                </span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -772,11 +725,9 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                     onChange={(e) => {
                       const nextId = e.target.value;
                       setSelectedCameraId(nextId);
-                      if (cameraActive) {
-                        void startCamera(nextId);
-                      }
+                      if (cameraActive) void startCamera(nextId);
                     }}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white max-w-[180px]"
+                    className="px-2.5 py-1 rounded-sm bg-neutral-900 border border-neutral-700 text-[11px] text-white max-w-[160px]"
                   >
                     {cameras.map((cam) => (
                       <option key={cam.id} value={cam.id}>
@@ -790,232 +741,288 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                   <button
                     type="button"
                     onClick={() => void startCamera()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-white text-[#0A0A0A] hover:bg-neutral-200 text-[11px] font-extrabold uppercase tracking-wider"
                   >
                     <Camera className="h-3.5 w-3.5" />
-                    Start Camera
+                    START CAMERA
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => void stopCamera()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[#EF4444] text-white hover:bg-red-600 text-[11px] font-extrabold uppercase tracking-wider"
                   >
                     <CameraOff className="h-3.5 w-3.5" />
-                    Stop Camera
+                    STOP CAMERA
                   </button>
                 )}
               </div>
             </div>
 
             {cameraError && (
-              <div className="rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-800">
+              <div className="bg-[#EF4444]/15 border-b border-[#EF4444]/40 px-4 py-2.5 text-xs text-red-200">
                 {cameraError}
               </div>
             )}
 
-            <div className="rounded-xl overflow-hidden bg-slate-950 border border-slate-800 min-h-[240px] flex items-center justify-center relative">
+            <div className="min-h-[260px] flex items-center justify-center relative bg-black">
               <div id="qr-reader-region" className="w-full" />
               {!cameraActive && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
-                  <Camera className="h-10 w-10 mb-2 opacity-60" />
-                  <p className="text-sm font-medium text-slate-200">Camera Standby</p>
-                  <p className="text-xs text-slate-400 mt-1 max-w-xs">
-                    Click &ldquo;Start Camera&rdquo; to scan EAN-13, UPC, Code 128, or QR codes
-                    using your laptop webcam or phone rear camera.
+                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
+                  <div className="h-12 w-12 rounded-sm border border-neutral-700 flex items-center justify-center mb-3 text-neutral-400">
+                    <Camera className="h-6 w-6" />
+                  </div>
+                  <p className="text-xs font-extrabold uppercase tracking-[0.12em] text-white">
+                    CAMERA STANDBY
+                  </p>
+                  <p className="text-xs text-neutral-400 mt-1 max-w-xs">
+                    Activate webcam or rear phone camera to scan single-use QR tags and Code 128
+                    barcodes.
                   </p>
                 </div>
               )}
             </div>
           </div>
+
+          {/* Handheld Wedge & Product Selector Card */}
+          <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Keyboard className="h-4 w-4 text-[#0A0A0A]" />
+                <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
+                  USB / BLUETOOTH HANDHELD WEDGE &amp; MANUAL INPUT
+                </h2>
+              </div>
+              {mode !== 'lookup' && (
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={keepFocus}
+                    onChange={(e) => setKeepFocus(e.target.checked)}
+                    className="accent-[#0A0A0A]"
+                  />
+                  Auto-Focus
+                </label>
+              )}
+            </div>
+
+            {mode === 'stock_in' && (
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
+                  Target Product for Stock-In (Optional if scanning SKU-XXXXXX)
+                </label>
+                <select
+                  value={selectedProductId}
+                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+                >
+                  <option value="">Auto-detect from SKU prefix (SKU::ID or SKU-XXXXXX)</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.sku || p.barcode}) — {p.stock_quantity} IN STOCK
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleScanCode(manualCode);
+              }}
+              className="flex flex-col sm:flex-row gap-2.5"
+            >
+              <input
+                ref={inputRef}
+                type="text"
+                value={manualCode}
+                onChange={(e) => setManualCode(e.target.value)}
+                placeholder={
+                  mode === 'stock_in'
+                    ? 'Scan unique unit QR/barcode to Stock-In (+1)...'
+                    : mode === 'stock_out'
+                      ? 'Scan registered unit QR/barcode to Stock-Out (-1)...'
+                      : 'Scan barcode to inspect unit or auto-fill new product...'
+                }
+                className="flex-1 px-4 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] font-mono text-sm focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+              />
+              <button
+                type="submit"
+                disabled={processing || !manualCode.trim()}
+                className="px-5 py-2.5 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-40 text-white text-xs font-extrabold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-2 shrink-0"
+              >
+                {processing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                SUBMIT SCAN
+              </button>
+            </form>
+
+            {mode !== 'lookup' && (
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                  Optional Audit Note
+                </label>
+                <input
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="e.g. Drop #04 receiving or order dispatch"
+                  className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-xs font-medium focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Right Column: Lookup/Add Result + Session Feed */}
-        <div className="lg:col-span-5 space-y-6">
-          {/* Found Existing Product Card */}
+        {/* Right Column: Instant Tactile Scan Result + Add Product + Recent Scan Feed */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Instant Tactile Scan Result Card */}
+          {resultCard && (
+            <div
+              className={`rounded-md border p-5 space-y-2 ${
+                resultCard.tone === 'emerald'
+                  ? 'bg-emerald-50 border-emerald-400 text-emerald-950'
+                  : resultCard.tone === 'crimson'
+                    ? 'bg-red-50 border-[#EF4444] text-red-950'
+                    : resultCard.tone === 'amber'
+                      ? 'bg-amber-50 border-amber-400 text-amber-950'
+                      : 'bg-[#0A0A0A] border-[#0A0A0A] text-white'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-[0.12em] ${
+                    resultCard.tone === 'emerald'
+                      ? 'bg-emerald-600 text-white'
+                      : resultCard.tone === 'crimson'
+                        ? 'bg-[#EF4444] text-white'
+                        : resultCard.tone === 'amber'
+                          ? 'bg-amber-500 text-black'
+                          : 'bg-white text-[#0A0A0A]'
+                  }`}
+                >
+                  {resultCard.tone === 'crimson' ? (
+                    <AlertOctagon className="h-3 w-3" />
+                  ) : resultCard.tone === 'emerald' ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : (
+                    <Sparkles className="h-3 w-3" />
+                  )}
+                  {resultCard.badge}
+                </span>
+
+                {typeof resultCard.newStock === 'number' && (
+                  <span className="font-mono text-xs font-extrabold tabular-nums">
+                    STOCK: {resultCard.newStock}
+                  </span>
+                )}
+              </div>
+
+              <h3 className="text-lg font-extrabold uppercase tracking-tight leading-snug">
+                {resultCard.title}
+              </h3>
+              {resultCard.code && (
+                <p className="font-mono text-xs opacity-80 break-all">{resultCard.code}</p>
+              )}
+              <p className="text-xs font-medium leading-relaxed">{resultCard.message}</p>
+            </div>
+          )}
+
+          {/* Lookup Existing Product Card */}
           {mode === 'lookup' && foundProduct && (
-            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
+            <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-4">
               <div className="flex items-start gap-3.5">
                 {foundProduct.image_url ? (
                   <img
                     src={foundProduct.image_url}
                     alt={foundProduct.name}
-                    className="h-16 w-16 rounded-lg object-cover border border-slate-200 shrink-0"
+                    className="h-16 w-16 rounded-sm object-cover border border-[#E5E5E5] shrink-0 bg-[#F6F6F6]"
                   />
                 ) : (
-                  <div className="h-16 w-16 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
-                    <Package className="h-7 w-7" />
+                  <div className="h-16 w-16 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] flex items-center justify-center text-neutral-400 shrink-0">
+                    <Package className="h-6 w-6" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">
-                      In Catalog
+                  {foundUnit && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider mb-1 ${
+                        foundUnit.status === 'stocked_out'
+                          ? 'bg-[#EF4444] text-white'
+                          : 'bg-emerald-500 text-white'
+                      }`}
+                    >
+                      {foundUnit.status === 'stocked_out' && <Lock className="h-2.5 w-2.5" />}
+                      {foundUnit.status === 'stocked_out' ? 'STOCKED OUT (RETIRED)' : 'IN STOCK UNIT'}
                     </span>
-                    {foundUnit && (
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          foundUnit.status === 'stocked_out'
-                            ? 'bg-rose-100 text-rose-800'
-                            : 'bg-teal-100 text-teal-800'
-                        }`}
-                      >
-                        {foundUnit.status === 'stocked_out' && <Lock className="h-2.5 w-2.5" />}
-                        {foundUnit.status === 'stocked_out'
-                          ? 'Retired (Already Stocked Out)'
-                          : 'Unit Ready (Single-Use)'}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="font-bold text-slate-900 text-base leading-snug">
+                  )}
+                  <h3 className="font-extrabold uppercase tracking-tight text-sm text-[#0A0A0A]">
                     {foundProduct.name}
                   </h3>
-                  <p className="text-xs font-mono text-slate-500 mt-0.5">
+                  <p className="text-xs font-mono text-neutral-500 mt-0.5">
                     SKU: {foundProduct.sku || '—'} ·{' '}
-                    {foundUnit ? `Unit: ${foundUnit.unit_barcode}` : `Barcode: ${foundProduct.barcode}`}
+                    {foundUnit ? foundUnit.unit_code : foundProduct.barcode}
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-lg p-3 border border-slate-100">
+              <div className="grid grid-cols-3 gap-2 bg-[#F6F6F6] border border-[#E5E5E5] rounded-sm p-3 text-center">
                 <div>
-                  <div className="text-[11px] text-slate-500 uppercase font-semibold">Stock</div>
-                  <div className="text-lg font-bold text-slate-900">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                    Stock
+                  </div>
+                  <div className="text-lg font-extrabold tabular-nums">
                     {foundProduct.stock_quantity}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-500 uppercase font-semibold">Price</div>
-                  <div className="text-lg font-bold text-slate-900">
-                    ${Number(foundProduct.price).toFixed(2)}
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                    Price
+                  </div>
+                  <div className="text-lg font-extrabold tabular-nums">
+                    {formatInr(foundProduct.price)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-500 uppercase font-semibold">Reorder</div>
-                  <div className="text-lg font-bold text-slate-900">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                    Reorder
+                  </div>
+                  <div className="text-lg font-extrabold tabular-nums">
                     {foundProduct.reorder_level}
                   </div>
                 </div>
               </div>
-
-              <div className="flex gap-2">
-                {!foundUnit && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await fetch('/api/stock/adjust', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          barcode: foundProduct.barcode,
-                          change: 1,
-                          type: 'stock_in',
-                          note: 'Quick lookup +1',
-                        }),
-                      });
-                      const payload = (await res.json()) as {
-                        result?: AdjustStockResponse;
-                        error?: string;
-                      };
-                      if (res.ok && payload.result) {
-                        setFoundProduct({
-                          ...foundProduct,
-                          stock_quantity: payload.result.new_stock,
-                        });
-                        if (soundEnabled) playScanSuccessSound();
-                      } else {
-                        if (soundEnabled) playScanErrorSound();
-                        setBanner({
-                          type: 'error',
-                          title: 'Cannot Increment Stock',
-                          message: payload.error || 'Failed to add stock',
-                        });
-                      }
-                    }}
-                    className="flex-1 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
-                  >
-                    Quick +1 Stock
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={foundUnit?.status === 'stocked_out'}
-                  onClick={async () => {
-                    const targetBarcode = foundUnit ? foundUnit.unit_barcode : foundProduct.barcode;
-                    const res = await fetch('/api/stock/adjust', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        barcode: targetBarcode,
-                        change: -1,
-                        type: 'stock_out',
-                        note: 'Quick lookup -1',
-                      }),
-                    });
-                    const payload = (await res.json()) as {
-                      result?: AdjustStockResponse;
-                      error?: string;
-                    };
-                    if (res.ok && payload.result) {
-                      setFoundProduct({
-                        ...foundProduct,
-                        stock_quantity: payload.result.new_stock,
-                      });
-                      if (foundUnit) {
-                        setFoundUnit({
-                          ...foundUnit,
-                          status: 'stocked_out',
-                          stocked_out_at: new Date().toISOString(),
-                        });
-                      }
-                      if (soundEnabled) playScanSuccessSound();
-                    } else {
-                      if (soundEnabled) playScanErrorSound();
-                      setBanner({
-                        type: 'error',
-                        title: 'Cannot Decrement Stock',
-                        message: payload.error || 'Insufficient stock',
-                      });
-                    }
-                  }}
-                  className="flex-1 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold"
-                >
-                  {foundUnit?.status === 'stocked_out' ? 'Barcode Retired' : 'Quick -1 Stock'}
-                </button>
-              </div>
             </div>
           )}
 
-          {/* Unknown Barcode -> Auto-Fill Add Form (Admin) or Notice (Staff) */}
+          {/* Unknown Barcode -> Add Product Auto-Fill Form (Admin) */}
           {mode === 'lookup' && unknownBarcode && (
-            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between">
+            <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">
-                    New Barcode
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 block">
+                    UNREGISTERED BARCODE
                   </span>
-                  <h3 className="font-bold text-slate-900 text-sm font-mono">
-                    {unknownBarcode}
-                  </h3>
+                  <h3 className="font-mono font-bold text-sm text-[#0A0A0A]">{unknownBarcode}</h3>
                 </div>
                 {lookupLoading && (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-teal-700 font-medium">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Querying public APIs...
+                    Lookup...
                   </span>
                 )}
               </div>
 
               {!isAdmin ? (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 text-xs text-slate-600 space-y-2">
+                <div className="bg-[#F6F6F6] border border-[#E5E5E5] rounded-sm p-4 text-xs text-neutral-600 space-y-1.5">
                   {lookupData?.found && (
-                    <div className="font-semibold text-slate-900">
-                      Match found: {lookupData.name} ({lookupData.category})
-                    </div>
+                    <p className="font-bold text-[#0A0A0A]">
+                      External Match: {lookupData.name} ({lookupData.category})
+                    </p>
                   )}
                   <p>
-                    This barcode is not yet registered in inventory. Ask an{' '}
-                    <strong>Administrator</strong> to add this product and set its pricing.
+                    Only Administrators can create new SKUs in the catalog. Ask an Admin to add this
+                    product.
                   </p>
                 </div>
               ) : (
@@ -1024,22 +1031,22 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                     {newImageUrl ? (
                       <img
                         src={newImageUrl}
-                        alt="Product preview"
-                        className="h-16 w-16 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                        alt="Preview"
+                        className="h-14 w-14 rounded-sm object-cover border border-[#E5E5E5] shrink-0"
                       />
                     ) : (
-                      <div className="h-16 w-16 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                      <div className="h-14 w-14 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] flex items-center justify-center text-neutral-400 shrink-0">
                         <Package className="h-6 w-6" />
                       </div>
                     )}
-                    <div className="flex-1 space-y-1">
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
+                    <div className="space-y-1">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-[#E5E5E5] bg-[#F6F6F6] hover:border-[#0A0A0A] text-xs font-bold uppercase tracking-wider cursor-pointer">
                         {uploadingImage ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
                           <Upload className="h-3.5 w-3.5" />
                         )}
-                        {uploadingImage ? 'Uploading...' : 'Upload Photo'}
+                        {uploadingImage ? 'UPLOADING...' : 'UPLOAD PHOTO'}
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp,image/gif"
@@ -1047,14 +1054,11 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                           className="hidden"
                         />
                       </label>
-                      <p className="text-[11px] text-slate-400">
-                        Preview image is uploaded to Supabase Storage on save.
-                      </p>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
                       Product Name *
                     </label>
                     <input
@@ -1062,14 +1066,14 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                       required
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
-                      placeholder="e.g. Organic Arabica Coffee 500g"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      placeholder="OVERSIZED HEAVYWEIGHT TEE"
+                      className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
                         SKU *
                       </label>
                       <div className="flex gap-1">
@@ -1078,13 +1082,12 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                           required
                           value={newSku}
                           onChange={(e) => setNewSku(e.target.value.toUpperCase())}
-                          className="w-full px-2.5 py-2 rounded-lg border border-slate-300 font-mono text-xs"
+                          className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] font-mono text-xs"
                         />
                         <button
                           type="button"
                           onClick={() => setNewSku(generateInternalSku())}
-                          className="p-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-600"
-                          title="Regenerate SKU"
+                          className="p-2 rounded-md border border-[#E5E5E5] hover:border-[#0A0A0A]"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
                         </button>
@@ -1092,34 +1095,34 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
                         Category
                       </label>
                       <input
                         type="text"
                         value={newCategory}
                         onChange={(e) => setNewCategory(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
                       Description
                     </label>
                     <textarea
                       rows={2}
                       value={newDescription}
                       onChange={(e) => setNewDescription(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                      className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
                     />
                   </div>
 
                   <div className="grid grid-cols-3 gap-2.5">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Price ($)
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                        Price (₹)
                       </label>
                       <input
                         type="number"
@@ -1128,11 +1131,11 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                         required
                         value={newPrice}
                         onChange={(e) => setNewPrice(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold tabular-nums"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
                         Initial Qty
                       </label>
                       <input
@@ -1141,11 +1144,11 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                         required
                         value={newStock}
                         onChange={(e) => setNewStock(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold tabular-nums"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
                         Reorder At
                       </label>
                       <input
@@ -1154,7 +1157,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                         required
                         value={newReorder}
                         onChange={(e) => setNewReorder(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm"
+                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold tabular-nums"
                       />
                     </div>
                   </div>
@@ -1162,25 +1165,27 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                   <button
                     type="submit"
                     disabled={savingProduct || uploadingImage}
-                    className="w-full py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+                    className="w-full py-2.5 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-40 text-white text-xs font-extrabold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-2"
                   >
-                    {savingProduct && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Save Product to Inventory
+                    {savingProduct && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    SAVE PRODUCT TO CATALOG
                   </button>
                 </form>
               )}
             </div>
           )}
 
-          {/* Session Scan Feed */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-slate-900 text-sm">Session Scan Log</h2>
+          {/* Live Recent Scan Feed */}
+          <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
+              <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
+                RECENT SCAN FEED
+              </h2>
               {sessionLogs.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setSessionLogs([])}
-                  className="text-xs text-slate-400 hover:text-slate-600"
+                  className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 hover:text-[#0A0A0A]"
                 >
                   Clear
                 </button>
@@ -1188,34 +1193,29 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
             </div>
 
             {sessionLogs.length === 0 ? (
-              <p className="text-xs text-slate-400 py-6 text-center">
-                No scans recorded in this session yet.
+              <p className="text-xs text-neutral-400 py-8 text-center uppercase tracking-wider font-semibold">
+                NO SCANS IN THIS SESSION YET
               </p>
             ) : (
-              <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+              <ul className="divide-y divide-[#E5E5E5] max-h-96 overflow-y-auto">
                 {sessionLogs.map((item) => (
-                  <li key={item.id} className="py-2.5 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-800 truncate">
-                        {item.title}
-                      </p>
-                      <p
-                        className={`text-xs ${
-                          item.status === 'error'
-                            ? 'text-rose-600'
-                            : item.status === 'success'
-                              ? 'text-teal-700'
-                              : 'text-slate-500'
-                        }`}
+                  <li key={item.id} className="py-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider ${feedBadgeClasses(
+                          item.badge
+                        )}`}
                       >
-                        {item.detail}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="block font-mono text-[11px] text-slate-500">
-                        {item.barcode}
+                        {item.badge}
                       </span>
-                      <span className="block text-[10px] text-slate-400">{item.time}</span>
+                      <span className="font-mono text-[10px] text-neutral-400">{item.time}</span>
+                    </div>
+                    <p className="text-xs font-extrabold uppercase tracking-tight text-[#0A0A0A] truncate">
+                      {item.title}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-neutral-600 truncate">{item.detail}</span>
+                      <span className="font-mono text-neutral-500 shrink-0">{item.code}</span>
                     </div>
                   </li>
                 ))}

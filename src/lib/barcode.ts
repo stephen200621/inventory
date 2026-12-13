@@ -13,6 +13,22 @@ export function generateInternalSku(prefix = 'SKU'): string {
   return `${prefix}-${randomPart}`;
 }
 
+const ALPHANUM = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateUniqueUnitCode(skuOrStem: string): string {
+  const cleanSku =
+    skuOrStem
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '')
+      .slice(0, 12) || 'ITEM';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += ALPHANUM.charAt(Math.floor(Math.random() * ALPHANUM.length));
+  }
+  return `${cleanSku}-${suffix}`;
+}
+
 export function computeEan13CheckDigit(twelveDigits: string): string {
   const digits = twelveDigits.replace(/\D/g, '').slice(0, 12).padStart(12, '0');
   let sum = 0;

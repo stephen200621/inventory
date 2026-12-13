@@ -24,6 +24,7 @@ export default function AuditLogsView({
         (tx.product?.name || '').toLowerCase().includes(q) ||
         (tx.product?.sku || '').toLowerCase().includes(q) ||
         (tx.product?.barcode || '').toLowerCase().includes(q) ||
+        (tx.unit_code || '').toLowerCase().includes(q) ||
         (tx.profile?.full_name || '').toLowerCase().includes(q) ||
         (tx.profile?.email || '').toLowerCase().includes(q) ||
         (tx.note || '').toLowerCase().includes(q)
@@ -48,12 +49,12 @@ export default function AuditLogsView({
     const rows: string[][] =
       tab === 'transactions'
         ? [
-            ['Timestamp', 'Product', 'SKU', 'Barcode', 'User', 'Type', 'Change', 'Note'],
+            ['Timestamp', 'Product', 'SKU', 'Unit Code', 'User', 'Type', 'Change', 'Note'],
             ...filteredTx.map((tx) => [
               tx.created_at,
               tx.product?.name || '',
               tx.product?.sku || '',
-              tx.product?.barcode || '',
+              tx.unit_code || '',
               tx.profile?.email || tx.profile?.full_name || '',
               tx.type,
               String(tx.change_amount),
@@ -88,61 +89,63 @@ export default function AuditLogsView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Audit Logs</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Complete history of stock adjustments and barcode label print runs.
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
+            IMMUTABLE TRACEABILITY LEDGER
           </p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
+            AUDIT LOGS
+          </h1>
         </div>
 
         <button
           type="button"
           onClick={exportCsv}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[#E5E5E5] bg-white hover:border-[#0A0A0A] text-xs font-extrabold uppercase tracking-[0.08em] text-[#0A0A0A]"
         >
           <Download className="h-4 w-4" />
-          Export CSV
+          EXPORT CSV
         </button>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg bg-slate-200/70 p-1">
+        <div className="inline-flex rounded-md bg-white border border-[#E5E5E5] p-1">
           <button
             type="button"
             onClick={() => setTab('transactions')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-sm text-xs font-extrabold uppercase tracking-wider transition ${
               tab === 'transactions'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#0A0A0A] text-white'
+                : 'text-neutral-500 hover:text-[#0A0A0A]'
             }`}
           >
             <ClipboardList className="h-3.5 w-3.5" />
-            Stock Transactions ({transactions.length})
+            Stock Movements ({transactions.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('barcodes')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-sm text-xs font-extrabold uppercase tracking-wider transition ${
               tab === 'barcodes'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#0A0A0A] text-white'
+                : 'text-neutral-500 hover:text-[#0A0A0A]'
             }`}
           >
             <Barcode className="h-3.5 w-3.5" />
-            Barcode Print Logs ({barcodeLogs.length})
+            Label Prints ({barcodeLogs.length})
           </button>
         </div>
 
         <div className="flex flex-wrap gap-2.5 flex-1 sm:flex-initial justify-end">
           <div className="relative flex-1 sm:w-64">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search product, SKU, user..."
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              placeholder="Search unit code, SKU, user..."
+              className="w-full pl-9 pr-3 py-2 rounded-md border border-[#E5E5E5] text-xs font-semibold bg-white focus:outline-none focus:border-[#0A0A0A]"
             />
           </div>
 
@@ -150,77 +153,90 @@ export default function AuditLogsView({
             <select
               value={txTypeFilter}
               onChange={(e) => setTxTypeFilter(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              className="px-3 py-2 rounded-md border border-[#E5E5E5] text-xs font-bold uppercase bg-white"
             >
-              <option value="all">All Types</option>
-              <option value="stock_in">Stock-In</option>
-              <option value="stock_out">Stock-Out</option>
-              <option value="adjustment">Adjustment</option>
+              <option value="all">ALL TYPES</option>
+              <option value="stock_in">STOCK IN</option>
+              <option value="stock_out">STOCK OUT</option>
+              <option value="adjustment">ADJUSTMENT</option>
             </select>
           )}
         </div>
       </div>
 
       {tab === 'transactions' ? (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="bg-white rounded-md border border-[#E5E5E5] overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="bg-[#F6F6F6] border-b border-[#E5E5E5] text-[10px] font-extrabold uppercase tracking-[0.12em] text-neutral-500">
                   <th className="py-3.5 px-4">Timestamp</th>
                   <th className="py-3.5 px-4">Product</th>
+                  <th className="py-3.5 px-4">Unit Code</th>
                   <th className="py-3.5 px-4">Operator</th>
                   <th className="py-3.5 px-4">Type</th>
                   <th className="py-3.5 px-4 text-right">Change</th>
                   <th className="py-3.5 px-4">Note</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-[#E5E5E5] text-sm">
                 {filteredTx.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-500">
-                      No matching inventory transactions.
+                    <td
+                      colSpan={7}
+                      className="py-10 text-center text-xs font-semibold uppercase tracking-wider text-neutral-400"
+                    >
+                      NO MATCHING INVENTORY TRANSACTIONS
                     </td>
                   </tr>
                 ) : (
                   filteredTx.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-slate-50/80">
-                      <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                    <tr key={tx.id} className="hover:bg-[#F6F6F6]/60">
+                      <td className="py-3 px-4 text-xs font-mono text-neutral-500 whitespace-nowrap">
                         {new Date(tx.created_at).toLocaleString()}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">
+                        <div className="font-extrabold uppercase tracking-tight text-xs text-[#0A0A0A]">
                           {tx.product?.name || 'Deleted Product'}
                         </div>
-                        <div className="text-xs font-mono text-slate-500">
-                          {tx.product?.sku} · {tx.product?.barcode}
+                        <div className="text-[11px] font-mono text-neutral-500">
+                          {tx.product?.sku || tx.product?.barcode}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">
-                        <div className="font-medium">{tx.profile?.full_name || '—'}</div>
-                        <div className="text-slate-400">{tx.profile?.email}</div>
+                      <td className="py-3 px-4 font-mono text-xs text-[#0A0A0A]">
+                        {tx.unit_code ? (
+                          <span className="px-2 py-0.5 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5]">
+                            {tx.unit_code}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-neutral-700">
+                        <div className="font-semibold">{tx.profile?.full_name || '—'}</div>
+                        <div className="text-[11px] text-neutral-400">{tx.profile?.email}</div>
                       </td>
                       <td className="py-3 px-4">
                         <span
-                          className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold capitalize ${
+                          className={`inline-flex px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider ${
                             tx.type === 'stock_in'
-                              ? 'bg-teal-100 text-teal-800'
+                              ? 'bg-[#10B981] text-white'
                               : tx.type === 'stock_out'
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-slate-200 text-slate-800'
+                                ? 'bg-[#0A0A0A] text-white'
+                                : 'bg-[#F6F6F6] border border-[#E5E5E5] text-[#0A0A0A]'
                           }`}
                         >
                           {tx.type.replace('_', ' ')}
                         </span>
                       </td>
                       <td
-                        className={`py-3 px-4 text-right font-bold tabular-nums ${
-                          tx.change_amount > 0 ? 'text-teal-700' : 'text-rose-700'
+                        className={`py-3 px-4 text-right font-extrabold tabular-nums ${
+                          tx.change_amount > 0 ? 'text-[#10B981]' : 'text-[#0A0A0A]'
                         }`}
                       >
                         {tx.change_amount > 0 ? `+${tx.change_amount}` : tx.change_amount}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 max-w-xs truncate">
+                      <td className="py-3 px-4 text-xs text-neutral-600 max-w-xs truncate">
                         {tx.note || '—'}
                       </td>
                     </tr>
@@ -231,11 +247,11 @@ export default function AuditLogsView({
           </div>
         </div>
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="bg-white rounded-md border border-[#E5E5E5] overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="bg-[#F6F6F6] border-b border-[#E5E5E5] text-[10px] font-extrabold uppercase tracking-[0.12em] text-neutral-500">
                   <th className="py-3.5 px-4">Timestamp</th>
                   <th className="py-3.5 px-4">Product</th>
                   <th className="py-3.5 px-4">Generated By</th>
@@ -243,35 +259,38 @@ export default function AuditLogsView({
                   <th className="py-3.5 px-4 text-right">Labels Printed</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-[#E5E5E5] text-sm">
                 {filteredBarcodes.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-500">
-                      No matching barcode print logs.
+                    <td
+                      colSpan={5}
+                      className="py-10 text-center text-xs font-semibold uppercase tracking-wider text-neutral-400"
+                    >
+                      NO MATCHING BARCODE PRINT LOGS
                     </td>
                   </tr>
                 ) : (
                   filteredBarcodes.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/80">
-                      <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                    <tr key={log.id} className="hover:bg-[#F6F6F6]/60">
+                      <td className="py-3 px-4 text-xs font-mono text-neutral-500 whitespace-nowrap">
                         {new Date(log.created_at).toLocaleString()}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">
+                        <div className="font-extrabold uppercase tracking-tight text-xs text-[#0A0A0A]">
                           {log.product?.name || 'Deleted Product'}
                         </div>
-                        <div className="text-xs font-mono text-slate-500">
-                          {log.product?.sku} · {log.product?.barcode}
+                        <div className="text-[11px] font-mono text-neutral-500">
+                          {log.product?.sku || log.product?.barcode}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">
-                        <div className="font-medium">{log.profile?.full_name || '—'}</div>
-                        <div className="text-slate-400">{log.profile?.email}</div>
+                      <td className="py-3 px-4 text-xs text-neutral-700">
+                        <div className="font-semibold">{log.profile?.full_name || '—'}</div>
+                        <div className="text-[11px] text-neutral-400">{log.profile?.email}</div>
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-700">
+                      <td className="py-3 px-4 font-mono text-xs font-bold text-[#0A0A0A]">
                         {log.barcode_format}
                       </td>
-                      <td className="py-3 px-4 text-right font-bold tabular-nums text-slate-900">
+                      <td className="py-3 px-4 text-right font-extrabold tabular-nums text-[#0A0A0A]">
                         {log.quantity_printed}
                       </td>
                     </tr>

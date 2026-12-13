@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'productId is required' }, { status: 400 });
   }
 
-  if (barcodeFormat !== 'CODE128' && barcodeFormat !== 'EAN13') {
+  if (barcodeFormat !== 'QRCODE' && barcodeFormat !== 'CODE128' && barcodeFormat !== 'EAN13') {
     return NextResponse.json({ error: 'Invalid barcode format' }, { status: 400 });
   }
 
