@@ -1,9 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { generateUniqueUnitCode } from '@/lib/barcode';
 import { formatInr } from '@/lib/format';
-import type { BarcodeFormat, Product } from '@/types/database';
+import type { BarcodeFormat, InventoryUnit, Product } from '@/types/database';
 import BarcodeSvg from '@/components/barcodes/BarcodeSvg';
 import QrCodeSvg from '@/components/barcodes/QrCodeSvg';
 import {
@@ -11,9 +10,9 @@ import {
   Barcode,
   CheckCircle2,
   FileSpreadsheet,
+  Loader2,
   Printer,
   QrCode,
-  RefreshCw,
   ShieldCheck,
   Tag,
 } from 'lucide-react';
@@ -21,26 +20,13 @@ import {
 type PrintLayout = 'thermal' | 'a4';
 type LabelFormat = Extract<BarcodeFormat, 'QRCODE' | 'CODE128'>;
 
-function buildBatchCodes(stem: string, count: number): string[] {
-  const seen = new Set<string>();
-  const list: string[] = [];
-  let guard = 0;
-  while (list.length < count && guard < count * 15) {
-    guard++;
-    const code = generateUniqueUnitCode(stem);
-    if (!seen.has(code)) {
-      seen.add(code);
-      list.push(code);
-    }
-  }
-  return list;
-}
-
 export default function BarcodeGenerator({
   products,
+  initialGeneratedUnits,
   initialProductId,
 }: {
   products: Product[];
+  initialGeneratedUnits: InventoryUnit[];
   initialProductId: string;
 }) {
   const initialProduct = products.find((p) => p.id === initialProductId) || products[0] || null;
@@ -52,8 +38,10 @@ export default function BarcodeGenerator({
   const [showName, setShowName] = useState<boolean>(true);
   const [showSku, setShowSku] = useState<boolean>(true);
   const [showPrice, setShowPrice] = useState<boolean>(true);
-  const [batchSeed, setBatchSeed] = useState<number>(1);
-  const [printing, setPrinting] = useState<boolean>(false);
+
+  const [generatedUnits, setGeneratedUnits] = useState<InventoryUnit[]>(initialGeneratedUnits);
+  const [activeBatchCodes, setActiveBatchCodes] = useState<string[]>([]);
+  const [generating, setGenerating] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -66,54 +54,90 @@ export default function BarcodeGenerator({
 
   const safeQuantity = Math.min(200, Math.max(1, Math.floor(quantity || 1)));
 
-  const uniqueCodes = useMemo(() => {
-    const stem = selectedProduct?.sku || selectedProduct?.name || 'UNIT';
-    // batchSeed intentionally triggers fresh batch generation on demand
-    void batchSeed;
-    return buildBatchCodes(stem, safeQuantity);
-  }, [selectedProduct, safeQuantity, batchSeed]);
+  const pendingGeneratedForProduct = useMemo(
+    () => generatedUnits.filter((u) => u.product_id === selectedProductId && u.status === 'generated'),
+    [generatedUnits, selectedProductId]
+  );
 
-  async function handlePrint() {
+  // Preview placeholder codes before clicking Generate & Print, or exact minted DB codes after
+  const displayCodes = useMemo(() => {
+    if (activeBatchCodes.length > 0) {
+      return activeBatchCodes;
+    }
+    const stem = (selectedProduct?.sku || selectedProduct?.name || 'ITEM')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '')
+      .slice(0, 12) || 'ITEM';
+    return Array.from(
+      { length: safeQuantity },
+      (_, idx) => `${stem}-PREVIEW${String(idx + 1).padStart(2, '0')}`
+    );
+  }, [activeBatchCodes, selectedProduct, safeQuantity]);
+
+  const isMintedBatch = activeBatchCodes.length > 0;
+
+  async function handleGenerateAndPrint() {
     setStatusMsg(null);
     if (!selectedProduct) {
       setStatusMsg({ type: 'error', text: 'Select a product first.' });
       return;
     }
 
-    setPrinting(true);
+    setGenerating(true);
     try {
-      const res = await fetch('/api/barcodes/log', {
+      const res = await fetch('/api/labels/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           productId: selectedProduct.id,
           barcodeFormat: format,
-          quantityPrinted: safeQuantity,
+          quantity: safeQuantity,
         }),
       });
 
-      if (!res.ok) {
-        const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        units?: InventoryUnit[];
+        unitCodes?: string[];
+        error?: string;
+      };
+
+      if (!res.ok || !data.unitCodes || !data.units) {
         setStatusMsg({
           type: 'error',
-          text: data.error || 'Failed to log label print run.',
+          text: data.error || 'Failed to generate unique single-use labels.',
         });
         return;
       }
 
+      setGeneratedUnits((prev) => [...data.units!, ...prev]);
+      setActiveBatchCodes(data.unitCodes);
       setStatusMsg({
         type: 'success',
-        text: `Generated ${safeQuantity} unique ${
+        text: `Generated ${data.unitCodes.length} distinct single-use ${
           format === 'QRCODE' ? 'QR' : 'Code 128'
-        } labels for ${selectedProduct.name}. Scan each label once during Stock-In to activate.`,
+        } label(s) in inventory_units (status: generated). Scan each label once in Stock-In to add to stock.`,
       });
 
       setTimeout(() => {
         window.print();
-      }, 150);
+      }, 220);
     } finally {
-      setPrinting(false);
+      setGenerating(false);
     }
+  }
+
+  function handleReprintPending() {
+    if (pendingGeneratedForProduct.length === 0) return;
+    const codes = pendingGeneratedForProduct.slice(0, safeQuantity).map((u) => u.unit_code);
+    setActiveBatchCodes(codes);
+    setStatusMsg({
+      type: 'success',
+      text: `Loaded ${codes.length} existing un-scanned generated label(s) for printing.`,
+    });
+    setTimeout(() => {
+      window.print();
+    }, 220);
   }
 
   return (
@@ -129,40 +153,31 @@ export default function BarcodeGenerator({
       <div className="no-print flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
-            SERIALIZED TAG STUDIO
+            SINGLE-USE SERIALIZED LABEL STUDIO
           </p>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
             UNIQUE QR &amp; BARCODE LABELS
           </h1>
           <p className="text-sm text-neutral-500 mt-1">
-            Every generated sticker gets a distinct single-use code (e.g.{' '}
-            <code className="font-mono text-xs bg-white border border-[#E5E5E5] px-1.5 py-0.5 rounded">
-              SKU-A9F2K1
-            </code>
-            ) — never duplicates.
+            Generates N distinct database-registered labels (<code className="font-mono text-xs bg-white border border-[#E5E5E5] px-1.5 py-0.5 rounded">SKU-XXXXXX</code>). Each label can be stocked in once and stocked out once.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={() => setBatchSeed((s) => s + 1)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-neutral-100 border border-[#E5E5E5] text-xs font-bold uppercase tracking-wider rounded-md transition"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Regenerate Codes
-          </button>
-
-          <button
-            type="button"
-            onClick={handlePrint}
-            disabled={printing || !selectedProduct}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-40 text-white text-xs font-extrabold uppercase tracking-[0.1em] rounded-md transition"
-          >
+        <button
+          type="button"
+          onClick={handleGenerateAndPrint}
+          disabled={generating || !selectedProduct}
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-40 text-white text-xs font-extrabold uppercase tracking-[0.1em] rounded-md transition shrink-0"
+        >
+          {generating ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
             <Printer className="h-4 w-4" />
-            {printing ? 'PREPARING...' : `PRINT ${safeQuantity} UNIQUE LABELS`}
-          </button>
-        </div>
+          )}
+          {generating
+            ? 'MINTING UNIQUE LABELS...'
+            : `GENERATE & PRINT ${safeQuantity} UNIQUE LABEL${safeQuantity > 1 ? 'S' : ''}`}
+        </button>
       </div>
 
       {statusMsg && (
@@ -182,207 +197,242 @@ export default function BarcodeGenerator({
         </div>
       )}
 
-      {/* Controls + Preview Grid */}
+      {/* Controls + Preview */}
       <div className="no-print grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 bg-white rounded-md border border-[#E5E5E5] p-5 space-y-5">
-          <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
-            <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
-              Label Settings
-            </h2>
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <ShieldCheck className="h-3 w-3" />
-              Single-Use Serialization
-            </span>
-          </div>
-
-          {products.length === 0 ? (
-            <div className="p-4 bg-[#F6F6F6] border border-[#E5E5E5] rounded-md text-xs text-neutral-600">
-              No products in catalog yet. An administrator must add products before printing unit
-              labels.
+        <div className="lg:col-span-5 space-y-5">
+          <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-5">
+            <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
+              <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
+                Label Settings
+              </h2>
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <ShieldCheck className="h-3 w-3" />
+                DB-Tracked Single-Use
+              </span>
             </div>
-          ) : (
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
-                Target Product
-              </label>
-              <select
-                value={selectedProductId}
-                onChange={(e) => setSelectedProductId(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
-              >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.sku || p.barcode}) — {p.stock_quantity} IN STOCK
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
 
-          {/* Code Format Switcher */}
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
-              Tag Format
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setFormat('QRCODE')}
-                className={`flex items-center gap-2.5 p-3 rounded-md border text-left transition ${
-                  format === 'QRCODE'
-                    ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                    : 'bg-white text-[#0A0A0A] border-[#E5E5E5] hover:border-[#0A0A0A]'
-                }`}
-              >
-                <QrCode className="h-4 w-4 shrink-0" />
-                <div>
-                  <div className="text-xs font-extrabold uppercase tracking-wider">QR Code</div>
-                  <div
-                    className={`text-[10px] ${
-                      format === 'QRCODE' ? 'text-neutral-300' : 'text-neutral-500'
-                    }`}
-                  >
-                    Recommended Default
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFormat('CODE128')}
-                className={`flex items-center gap-2.5 p-3 rounded-md border text-left transition ${
-                  format === 'CODE128'
-                    ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                    : 'bg-white text-[#0A0A0A] border-[#E5E5E5] hover:border-[#0A0A0A]'
-                }`}
-              >
-                <Barcode className="h-4 w-4 shrink-0" />
-                <div>
-                  <div className="text-xs font-extrabold uppercase tracking-wider">Code 128</div>
-                  <div
-                    className={`text-[10px] ${
-                      format === 'CODE128' ? 'text-neutral-300' : 'text-neutral-500'
-                    }`}
-                  >
-                    1D Linear Tag
-                  </div>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
-                Quantity (Unique Tags)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={200}
-                value={quantity}
-                onChange={(e) => setQuantity(Math.min(200, Math.max(1, Number(e.target.value) || 1)))}
-                className="w-full px-3 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-extrabold tabular-nums focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
-              />
-            </div>
+            {products.length === 0 ? (
+              <div className="p-4 bg-[#F6F6F6] border border-[#E5E5E5] rounded-md text-xs text-neutral-600">
+                No products in catalog yet. An administrator must add products before generating
+                labels.
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
+                  Target Product
+                </label>
+                <select
+                  value={selectedProductId}
+                  onChange={(e) => {
+                    setSelectedProductId(e.target.value);
+                    setActiveBatchCodes([]);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.sku || p.barcode}) — {p.stock_quantity} IN STOCK
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
-                Print Media
+                Tag Format
               </label>
-              <div className="grid grid-cols-2 gap-1.5 h-[42px]">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setPrintLayout('thermal')}
-                  className={`flex items-center justify-center gap-1 rounded-md border text-[11px] font-bold uppercase ${
-                    printLayout === 'thermal'
+                  onClick={() => setFormat('QRCODE')}
+                  className={`flex items-center gap-2.5 p-3 rounded-md border text-left transition ${
+                    format === 'QRCODE'
                       ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                      : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+                      : 'bg-white text-[#0A0A0A] border-[#E5E5E5] hover:border-[#0A0A0A]'
                   }`}
                 >
-                  <Tag className="h-3 w-3" />
-                  50×25
+                  <QrCode className="h-4 w-4 shrink-0" />
+                  <div>
+                    <div className="text-xs font-extrabold uppercase tracking-wider">QR Code</div>
+                    <div
+                      className={`text-[10px] ${
+                        format === 'QRCODE' ? 'text-neutral-300' : 'text-neutral-500'
+                      }`}
+                    >
+                      Recommended
+                    </div>
+                  </div>
                 </button>
+
                 <button
                   type="button"
-                  onClick={() => setPrintLayout('a4')}
-                  className={`flex items-center justify-center gap-1 rounded-md border text-[11px] font-bold uppercase ${
-                    printLayout === 'a4'
+                  onClick={() => setFormat('CODE128')}
+                  className={`flex items-center gap-2.5 p-3 rounded-md border text-left transition ${
+                    format === 'CODE128'
                       ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                      : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+                      : 'bg-white text-[#0A0A0A] border-[#E5E5E5] hover:border-[#0A0A0A]'
                   }`}
                 >
-                  <FileSpreadsheet className="h-3 w-3" />
-                  A4
+                  <Barcode className="h-4 w-4 shrink-0" />
+                  <div>
+                    <div className="text-xs font-extrabold uppercase tracking-wider">Code 128</div>
+                    <div
+                      className={`text-[10px] ${
+                        format === 'CODE128' ? 'text-neutral-300' : 'text-neutral-500'
+                      }`}
+                    >
+                      Linear Barcode
+                    </div>
+                  </div>
                 </button>
               </div>
             </div>
-          </div>
 
-          <div className="pt-3 border-t border-[#E5E5E5] flex flex-wrap gap-4 text-xs font-semibold text-[#0A0A0A]">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showName}
-                onChange={(e) => setShowName(e.target.checked)}
-                className="accent-[#0A0A0A]"
-              />
-              Product Name
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showSku}
-                onChange={(e) => setShowSku(e.target.checked)}
-                className="accent-[#0A0A0A]"
-              />
-              SKU
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showPrice}
-                onChange={(e) => setShowPrice(e.target.checked)}
-                className="accent-[#0A0A0A]"
-              />
-              Price (₹)
-            </label>
-          </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
+                  Quantity (N Unique)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={quantity}
+                  onChange={(e) => {
+                    setQuantity(Math.min(200, Math.max(1, Number(e.target.value) || 1)));
+                    setActiveBatchCodes([]);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-extrabold tabular-nums focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+                />
+              </div>
 
-          <div className="bg-[#F6F6F6] border border-[#E5E5E5] rounded-md p-3.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-600">
-                Batch Codes ({uniqueCodes.length})
-              </span>
-              <span className="text-[10px] font-mono text-neutral-500">100% DISTINCT</span>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
+                  Print Media
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 h-[42px]">
+                  <button
+                    type="button"
+                    onClick={() => setPrintLayout('thermal')}
+                    className={`flex items-center justify-center gap-1 rounded-md border text-[11px] font-bold uppercase ${
+                      printLayout === 'thermal'
+                        ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                        : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+                    }`}
+                  >
+                    <Tag className="h-3 w-3" />
+                    50×25
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrintLayout('a4')}
+                    className={`flex items-center justify-center gap-1 rounded-md border text-[11px] font-bold uppercase ${
+                      printLayout === 'a4'
+                        ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                        : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+                    }`}
+                  >
+                    <FileSpreadsheet className="h-3 w-3" />
+                    A4
+                  </button>
+                </div>
+              </div>
             </div>
-            <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1.5">
-              {uniqueCodes.slice(0, 30).map((code) => (
-                <span
-                  key={code}
-                  className="font-mono text-[11px] bg-white border border-[#E5E5E5] px-2 py-0.5 rounded-sm"
-                >
-                  {code}
+
+            <div className="pt-3 border-t border-[#E5E5E5] flex flex-wrap gap-4 text-xs font-semibold text-[#0A0A0A]">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showName}
+                  onChange={(e) => setShowName(e.target.checked)}
+                  className="accent-[#0A0A0A]"
+                />
+                Product Name
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showSku}
+                  onChange={(e) => setShowSku(e.target.checked)}
+                  className="accent-[#0A0A0A]"
+                />
+                SKU
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showPrice}
+                  onChange={(e) => setShowPrice(e.target.checked)}
+                  className="accent-[#0A0A0A]"
+                />
+                Price (₹)
+              </label>
+            </div>
+          </div>
+
+          {/* Unused 'generated' Labels Card */}
+          {selectedProduct && (
+            <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
+                  Un-Scanned Generated Labels
+                </h3>
+                <span className="px-2 py-0.5 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] text-[10px] font-extrabold tabular-nums">
+                  {pendingGeneratedForProduct.length} READY FOR STOCK-IN
                 </span>
-              ))}
-              {uniqueCodes.length > 30 && (
-                <span className="text-[11px] text-neutral-500 px-1">
-                  +{uniqueCodes.length - 30} more
-                </span>
+              </div>
+
+              {pendingGeneratedForProduct.length > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleReprintPending}
+                    className="w-full py-2 px-3 rounded-md border border-[#E5E5E5] hover:border-[#0A0A0A] text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A]"
+                  >
+                    Re-Print {Math.min(safeQuantity, pendingGeneratedForProduct.length)} Existing
+                    Generated Label(s)
+                  </button>
+                  <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1.5">
+                    {pendingGeneratedForProduct.slice(0, 20).map((u) => (
+                      <span
+                        key={u.id}
+                        className="font-mono text-[10px] bg-[#F6F6F6] border border-[#E5E5E5] px-2 py-0.5 rounded-sm"
+                      >
+                        {u.unit_code}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-neutral-400">
+                  No pending generated labels for this SKU yet. Click Generate &amp; Print above.
+                </p>
               )}
             </div>
-          </div>
+          )}
         </div>
 
         {/* Live Label Sheet Preview */}
         <div className="lg:col-span-7 bg-white rounded-md border border-[#E5E5E5] p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
-            <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
-              Print Sheet Preview (
-              {printLayout === 'thermal' ? '50×25mm Thermal Roll' : 'A4 3-Column Grid'})
-            </h2>
-            <span className="text-xs font-mono text-neutral-500 tabular-nums">
-              {safeQuantity} UNIQUE TAG{safeQuantity > 1 ? 'S' : ''}
+            <div>
+              <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
+                Print Sheet Preview (
+                {printLayout === 'thermal' ? '50×25mm Thermal Roll' : 'A4 3-Column Grid'})
+              </h2>
+              <p className="text-[11px] text-neutral-500 mt-0.5">
+                {isMintedBatch
+                  ? `Showing ${displayCodes.length} minted single-use codes registered in inventory_units.`
+                  : 'Preview layout — click "Generate & Print" to mint unique database-tracked codes.'}
+              </p>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider ${
+                isMintedBatch ? 'bg-emerald-500 text-white' : 'bg-[#F6F6F6] text-neutral-600'
+              }`}
+            >
+              {isMintedBatch ? 'MINTED' : 'PREVIEW'}
             </span>
           </div>
 
@@ -394,7 +444,7 @@ export default function BarcodeGenerator({
                   : 'flex flex-col items-center gap-3'
               }
             >
-              {uniqueCodes.slice(0, 24).map((code) => (
+              {displayCodes.slice(0, 24).map((code) => (
                 <div
                   key={code}
                   className={`bg-white border border-[#E5E5E5] rounded-sm flex flex-col items-center justify-center p-2.5 text-center ${
@@ -448,19 +498,14 @@ export default function BarcodeGenerator({
                 </div>
               ))}
             </div>
-            {safeQuantity > 24 && (
-              <p className="text-center text-xs text-neutral-500 mt-3 font-medium">
-                Showing first 24 labels in preview; all {safeQuantity} unique labels will print.
-              </p>
-            )}
           </div>
         </div>
       </div>
 
-      {/* Print-Only Container */}
+      {/* Print-Only Sheet */}
       <div className="hidden print:block print-only-container">
         <div className={printLayout === 'a4' ? 'a4-grid' : ''}>
-          {uniqueCodes.map((code) => (
+          {displayCodes.map((code) => (
             <div
               key={code}
               className={printLayout === 'thermal' ? 'thermal-label' : 'a4-label'}

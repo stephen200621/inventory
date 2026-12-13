@@ -16,7 +16,9 @@ function SerializedUnitsPanel({
   const [units, setUnits] = useState<InventoryUnit[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'in_stock' | 'stocked_out'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'generated' | 'in_stock' | 'stocked_out'
+  >('all');
   const [query, setQuery] = useState('');
 
   useEffect(() => {
@@ -48,13 +50,15 @@ function SerializedUnitsPanel({
   }, [product.id]);
 
   const counts = useMemo(() => {
+    let generated = 0;
     let inStock = 0;
     let stockedOut = 0;
     for (const u of units) {
-      if (u.status === 'in_stock') inStock++;
+      if (u.status === 'generated') generated++;
+      else if (u.status === 'in_stock') inStock++;
       else stockedOut++;
     }
-    return { inStock, stockedOut };
+    return { generated, inStock, stockedOut };
   }, [units]);
 
   const filtered = useMemo(() => {
@@ -70,11 +74,10 @@ function SerializedUnitsPanel({
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
       <div className="absolute inset-0" onClick={onClose} />
       <aside className="relative z-10 w-full max-w-lg bg-white h-full border-l border-[#E5E5E5] flex flex-col">
-        {/* Drawer Header */}
         <div className="px-6 py-5 border-b border-[#E5E5E5] flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-neutral-500">
-              SERIALIZED UNIT LEDGER
+              SERIALIZED LABEL LEDGER
             </p>
             <h2 className="text-lg font-extrabold uppercase tracking-tight text-[#0A0A0A] truncate mt-0.5">
               {product.name}
@@ -94,50 +97,64 @@ function SerializedUnitsPanel({
           </button>
         </div>
 
-        {/* Summary & Filters */}
         <div className="px-6 py-4 bg-[#F6F6F6] border-b border-[#E5E5E5] space-y-3">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             <button
               type="button"
               onClick={() => setStatusFilter('all')}
-              className={`p-2.5 rounded-sm border text-left transition ${
+              className={`p-2 rounded-sm border text-left transition ${
                 statusFilter === 'all'
                   ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
                   : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
               }`}
             >
-              <div className="text-[10px] font-bold uppercase tracking-wider opacity-70">All</div>
-              <div className="text-base font-extrabold tabular-nums">{units.length}</div>
+              <div className="text-[9px] font-bold uppercase tracking-wider opacity-70">All</div>
+              <div className="text-sm font-extrabold tabular-nums">{units.length}</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter('generated')}
+              className={`p-2 rounded-sm border text-left transition ${
+                statusFilter === 'generated'
+                  ? 'bg-[#F59E0B] text-black border-[#F59E0B]'
+                  : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+              }`}
+            >
+              <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">
+                Printed
+              </div>
+              <div className="text-sm font-extrabold tabular-nums">{counts.generated}</div>
             </button>
 
             <button
               type="button"
               onClick={() => setStatusFilter('in_stock')}
-              className={`p-2.5 rounded-sm border text-left transition ${
+              className={`p-2 rounded-sm border text-left transition ${
                 statusFilter === 'in_stock'
-                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  ? 'bg-[#10B981] text-white border-[#10B981]'
                   : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
               }`}
             >
-              <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">
+              <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">
                 In Stock
               </div>
-              <div className="text-base font-extrabold tabular-nums">{counts.inStock}</div>
+              <div className="text-sm font-extrabold tabular-nums">{counts.inStock}</div>
             </button>
 
             <button
               type="button"
               onClick={() => setStatusFilter('stocked_out')}
-              className={`p-2.5 rounded-sm border text-left transition ${
+              className={`p-2 rounded-sm border text-left transition ${
                 statusFilter === 'stocked_out'
                   ? 'bg-[#EF4444] text-white border-[#EF4444]'
                   : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
               }`}
             >
-              <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">
-                Stocked Out
+              <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">
+                Used
               </div>
-              <div className="text-base font-extrabold tabular-nums">{counts.stockedOut}</div>
+              <div className="text-sm font-extrabold tabular-nums">{counts.stockedOut}</div>
             </button>
           </div>
 
@@ -153,12 +170,11 @@ function SerializedUnitsPanel({
           </div>
         </div>
 
-        {/* Unit List */}
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center text-neutral-500 text-xs font-semibold uppercase tracking-wider gap-2">
               <Loader2 className="h-5 w-5 animate-spin text-[#0A0A0A]" />
-              Loading serialized units...
+              Loading serialized labels...
             </div>
           ) : errorMsg ? (
             <div className="p-4 rounded-md border border-rose-300 bg-rose-50 text-xs text-rose-800">
@@ -168,11 +184,10 @@ function SerializedUnitsPanel({
             <div className="py-16 text-center space-y-2">
               <QrCode className="h-8 w-8 text-neutral-300 mx-auto" />
               <p className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                No serialized unit codes found
+                No serialized labels found
               </p>
               <p className="text-xs text-neutral-400 max-w-xs mx-auto">
-                Print unique QR labels for this product and scan them in Stock-In mode to track
-                each item individually.
+                Click Print Unique QRs below to mint single-use serialized tags for this item.
               </p>
             </div>
           ) : (
@@ -183,9 +198,14 @@ function SerializedUnitsPanel({
                     <p className="font-mono text-xs font-extrabold text-[#0A0A0A] break-all">
                       {unit.unit_code}
                     </p>
-                    <p className="text-[11px] text-neutral-500 mt-1">
-                      In: {new Date(unit.stocked_in_at).toLocaleString()}
+                    <p className="text-[11px] text-neutral-400 mt-1">
+                      Generated: {new Date(unit.created_at).toLocaleString()}
                     </p>
+                    {unit.stocked_in_at && (
+                      <p className="text-[11px] text-emerald-700 font-medium mt-0.5">
+                        In: {new Date(unit.stocked_in_at).toLocaleString()}
+                      </p>
+                    )}
                     {unit.stocked_out_at && (
                       <p className="text-[11px] text-rose-600 font-medium mt-0.5">
                         Out: {new Date(unit.stocked_out_at).toLocaleString()}
@@ -196,12 +216,18 @@ function SerializedUnitsPanel({
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider shrink-0 ${
                       unit.status === 'in_stock'
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-[#EF4444] text-white'
+                        ? 'bg-[#10B981] text-white'
+                        : unit.status === 'generated'
+                          ? 'bg-[#F59E0B] text-black'
+                          : 'bg-[#EF4444] text-white'
                     }`}
                   >
                     {unit.status === 'stocked_out' && <Lock className="h-2.5 w-2.5" />}
-                    {unit.status === 'in_stock' ? 'IN STOCK' : 'STOCKED OUT'}
+                    {unit.status === 'in_stock'
+                      ? 'IN STOCK'
+                      : unit.status === 'generated'
+                        ? 'GENERATED'
+                        : 'STOCKED OUT'}
                   </span>
                 </li>
               ))}
@@ -209,7 +235,6 @@ function SerializedUnitsPanel({
           )}
         </div>
 
-        {/* Footer CTA */}
         <div className="px-6 py-4 border-t border-[#E5E5E5] bg-white flex items-center justify-between gap-3">
           <Link
             href={`/barcodes?productId=${encodeURIComponent(product.id)}`}

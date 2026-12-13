@@ -4,7 +4,7 @@ export type TransactionType = 'stock_in' | 'stock_out' | 'adjustment';
 
 export type BarcodeFormat = 'QRCODE' | 'CODE128' | 'EAN13';
 
-export type UnitStatus = 'in_stock' | 'stocked_out';
+export type UnitStatus = 'generated' | 'in_stock' | 'stocked_out';
 
 export interface Profile {
   id: string;
@@ -37,9 +37,10 @@ export interface InventoryUnit {
   unit_code: string;
   status: UnitStatus;
   stocked_in_by: string | null;
-  stocked_in_at: string;
+  stocked_in_at: string | null;
   stocked_out_by: string | null;
   stocked_out_at: string | null;
+  created_at: string;
   product?: Product | null;
   stocked_in_profile?: Pick<Profile, 'id' | 'full_name' | 'email'> | null;
   stocked_out_profile?: Pick<Profile, 'id' | 'full_name' | 'email'> | null;

@@ -42,18 +42,8 @@ interface SessionLogItem {
   badge: FeedBadge;
 }
 
-export default function StockScanner({
-  isAdmin,
-  products: initialProducts,
-}: {
-  isAdmin: boolean;
-  products: Product[];
-}) {
-  const [products, setProducts] = useState<Product[]>(initialProducts);
+export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
   const [mode, setMode] = useState<ScanMode>('stock_in');
-  const [selectedProductId, setSelectedProductId] = useState<string>(
-    initialProducts[0]?.id || ''
-  );
   const [note, setNote] = useState('');
   const [manualCode, setManualCode] = useState('');
   const [keepFocus, setKeepFocus] = useState(true);
@@ -101,8 +91,22 @@ export default function StockScanner({
     stop: () => Promise<void>;
     clear: () => void;
   } | null>(null);
-  const lastScanRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
+
+  // Hard camera scan lock + 2.5s cooldown + continuous same-code block refs
+  const isScanningLockedRef = useRef(false);
+  const continuousCameraCodeRef = useRef('');
+  const lastFrameSeenAtRef = useRef(0);
+  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const processingRef = useRef(false);
+  const cameraActiveRef = useRef(false);
+
+  useEffect(() => {
+    cameraActiveRef.current = cameraActive;
+    if (cameraActive) {
+      // Prevent mobile keyboard from popping up over the live viewfinder
+      inputRef.current?.blur();
+    }
+  }, [cameraActive]);
 
   const pushLog = useCallback((entry: Omit<SessionLogItem, 'id' | 'time'>) => {
     const now = new Date().toLocaleTimeString([], {
@@ -144,12 +148,12 @@ export default function StockScanner({
 
         if (typedUnit.status === 'stocked_out') {
           if (soundEnabled) playScanErrorSound();
-          const msg = `Code ${barcode} was stocked out on ${new Date(
-            typedUnit.stocked_out_at || typedUnit.stocked_in_at
+          const msg = `Label ${barcode} was already stocked out on ${new Date(
+            typedUnit.stocked_out_at || typedUnit.created_at
           ).toLocaleString()} and cannot be reused.`;
           setResultCard({
             tone: 'crimson',
-            badge: 'RETIRED UNIT',
+            badge: 'ALREADY USED',
             title: parent.name,
             code: barcode,
             message: msg,
@@ -161,6 +165,22 @@ export default function StockScanner({
             detail: 'Already stocked out (retired)',
             badge: 'DUPLICATE BLOCKED',
           });
+        } else if (typedUnit.status === 'generated') {
+          if (soundEnabled) playScanSuccessSound();
+          setResultCard({
+            tone: 'amber',
+            badge: 'GENERATED LABEL',
+            title: parent.name,
+            code: barcode,
+            message: 'Printed label ready for first-time Stock-In scan.',
+            newStock: parent.stock_quantity,
+          });
+          pushLog({
+            code: barcode,
+            title: parent.name,
+            detail: 'Generated label (ready for Stock-In)',
+            badge: 'INFO',
+          });
         } else {
           if (soundEnabled) playScanSuccessSound();
           setResultCard({
@@ -168,13 +188,13 @@ export default function StockScanner({
             badge: 'IN STOCK UNIT',
             title: parent.name,
             code: barcode,
-            message: `Active serialized unit · ${formatInr(parent.price)}`,
+            message: `Active single-use unit · ${formatInr(parent.price)}`,
             newStock: parent.stock_quantity,
           });
           pushLog({
             code: barcode,
             title: parent.name,
-            detail: `Active unit (Total stock: ${parent.stock_quantity})`,
+            detail: `In stock (Total stock: ${parent.stock_quantity})`,
             badge: 'INFO',
           });
         }
@@ -253,7 +273,7 @@ export default function StockScanner({
             badge: 'NEW PRODUCT',
             title: 'Unregistered Barcode',
             code: barcode,
-            message: data.message || 'Not found in public databases. Enter product details manually.',
+            message: data.message || 'Not found in public databases. Enter details manually.',
           });
           pushLog({
             code: barcode,
@@ -279,16 +299,9 @@ export default function StockScanner({
   );
 
   const handleScanCode = useCallback(
-    async (rawCode: string) => {
+    async (rawCode: string, fromCamera = false) => {
       const code = rawCode.trim();
       if (!code || processingRef.current) return;
-
-      // 2-second per-code cooldown prevents rapid duplicate camera scans
-      const now = Date.now();
-      if (lastScanRef.current.code === code && now - lastScanRef.current.at < 2000) {
-        return;
-      }
-      lastScanRef.current = { code, at: now };
 
       processingRef.current = true;
       setProcessing(true);
@@ -305,7 +318,6 @@ export default function StockScanner({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               unitCode: code,
-              productId: selectedProductId || undefined,
               note: note.trim(),
             }),
           });
@@ -318,18 +330,34 @@ export default function StockScanner({
 
           if (!res.ok || !payload.result) {
             if (soundEnabled) playScanErrorSound();
-            const isDup = res.status === 409 || payload.code === 'DUPLICATE_STOCK_IN';
+            const isDup =
+              res.status === 409 ||
+              payload.code === 'DUPLICATE_SCAN' ||
+              payload.code === 'ALREADY_USED';
+            const isUnknown = res.status === 404 || payload.code === 'UNKNOWN_LABEL';
             const errMsg = payload.error || 'Stock-In blocked';
+
             setResultCard({
               tone: 'crimson',
-              badge: isDup ? 'DUPLICATE BLOCKED' : 'STOCK-IN ERROR',
-              title: isDup ? 'Already Scanned Code' : 'Stock-In Rejected',
+              badge: isDup
+                ? 'DUPLICATE BLOCKED'
+                : isUnknown
+                  ? 'UNKNOWN LABEL'
+                  : 'STOCK-IN BLOCKED',
+              title:
+                payload.code === 'ALREADY_USED'
+                  ? 'Label Already Used'
+                  : isDup
+                    ? 'Duplicate Stock-In Blocked'
+                    : isUnknown
+                      ? 'Unrecognized Label'
+                      : 'Stock-In Rejected',
               code,
               message: errMsg,
             });
             pushLog({
               code,
-              title: isDup ? 'Duplicate Stock-In Blocked' : 'Stock-In Failed',
+              title: isDup ? 'Duplicate Stock-In Blocked' : 'Stock-In Blocked',
               detail: errMsg,
               badge: isDup ? 'DUPLICATE BLOCKED' : 'ERROR',
             });
@@ -338,17 +366,12 @@ export default function StockScanner({
 
           const result = payload.result;
           if (soundEnabled) playScanSuccessSound();
-          setProducts((prev) =>
-            prev.map((p) =>
-              p.id === result.product_id ? { ...p, stock_quantity: result.new_stock } : p
-            )
-          );
           setResultCard({
             tone: 'emerald',
             badge: 'STOCKED IN (+1)',
             title: result.product_name,
             code: result.unit_code,
-            message: `Registered single-use unit. New stock: ${result.new_stock} units.`,
+            message: `Label activated in stock. Updated stock: ${result.new_stock} units.`,
             newStock: result.new_stock,
           });
           pushLog({
@@ -379,21 +402,32 @@ export default function StockScanner({
         if (!res.ok || !payload.result) {
           if (soundEnabled) playScanErrorSound();
           const isDup = res.status === 409 || payload.code === 'DUPLICATE_STOCK_OUT';
+          const isNotInStock = payload.code === 'NOT_IN_STOCK';
+          const isUnknown = res.status === 404 || payload.code === 'UNKNOWN_LABEL';
           const errMsg = payload.error || 'Stock-Out blocked';
+
           setResultCard({
             tone: 'crimson',
-            badge: isDup ? 'DUPLICATE BLOCKED' : 'STOCK-OUT ERROR',
+            badge: isDup
+              ? 'DUPLICATE BLOCKED'
+              : isNotInStock
+                ? 'NOT IN STOCK'
+                : isUnknown
+                  ? 'UNKNOWN LABEL'
+                  : 'STOCK-OUT BLOCKED',
             title: isDup
-              ? 'Already Stocked Out'
-              : res.status === 404
-                ? 'Unregistered Code'
-                : 'Stock-Out Rejected',
+              ? 'Duplicate Stock-Out Blocked'
+              : isNotInStock
+                ? 'Not Stocked In Yet'
+                : isUnknown
+                  ? 'Unregistered Label'
+                  : 'Stock-Out Rejected',
             code,
             message: errMsg,
           });
           pushLog({
             code,
-            title: isDup ? 'Duplicate Stock-Out Blocked' : 'Stock-Out Failed',
+            title: isDup ? 'Duplicate Stock-Out Blocked' : 'Stock-Out Blocked',
             detail: errMsg,
             badge: isDup ? 'DUPLICATE BLOCKED' : 'ERROR',
           });
@@ -402,17 +436,12 @@ export default function StockScanner({
 
         const result = payload.result;
         if (soundEnabled) playScanSuccessSound();
-        setProducts((prev) =>
-          prev.map((p) =>
-            p.id === result.product_id ? { ...p, stock_quantity: result.new_stock } : p
-          )
-        );
         setResultCard({
           tone: 'dark',
           badge: 'STOCKED OUT (-1)',
           title: result.product_name,
           code: result.unit_code,
-          message: `Unit retired permanently. Remaining stock: ${result.new_stock} units.`,
+          message: `Label permanently retired. Remaining stock: ${result.new_stock} units.`,
           newStock: result.new_stock,
         });
         pushLog({
@@ -425,12 +454,24 @@ export default function StockScanner({
         processingRef.current = false;
         setProcessing(false);
         setManualCode('');
-        if (keepFocus && mode !== 'lookup') {
+
+        if (fromCamera) {
+          // Hold camera lock for an extra 2.5 seconds AFTER API finishes
+          if (cooldownTimerRef.current) {
+            clearTimeout(cooldownTimerRef.current);
+          }
+          cooldownTimerRef.current = setTimeout(() => {
+            isScanningLockedRef.current = false;
+          }, 2500);
+        }
+
+        // Only re-focus the USB/manual input when camera is OFF (prevents mobile keyboard pop-up)
+        if (keepFocus && !cameraActiveRef.current && mode !== 'lookup') {
           setTimeout(() => inputRef.current?.focus(), 60);
         }
       }
     },
-    [keepFocus, mode, note, pushLog, runLookupAndPrefill, selectedProductId, soundEnabled]
+    [keepFocus, mode, note, pushLog, runLookupAndPrefill, soundEnabled]
   );
 
   const handleScanRef = useRef(handleScanCode);
@@ -439,6 +480,13 @@ export default function StockScanner({
   }, [handleScanCode]);
 
   const stopCamera = useCallback(async () => {
+    if (cooldownTimerRef.current) {
+      clearTimeout(cooldownTimerRef.current);
+      cooldownTimerRef.current = null;
+    }
+    isScanningLockedRef.current = false;
+    continuousCameraCodeRef.current = '';
+
     const instance = scannerInstanceRef.current;
     if (instance) {
       try {
@@ -459,6 +507,7 @@ export default function StockScanner({
   const startCamera = useCallback(
     async (preferredCameraId?: string) => {
       setCameraError(null);
+      inputRef.current?.blur();
       await stopCamera();
 
       try {
@@ -486,10 +535,27 @@ export default function StockScanner({
             qrbox: { width: 240, height: 180 },
           },
           (decodedText) => {
-            void handleScanRef.current(decodedText);
+            const code = decodedText.trim();
+            if (!code) return;
+
+            lastFrameSeenAtRef.current = Date.now();
+
+            // Hard lock + continuous same-code block until camera moves away
+            if (isScanningLockedRef.current) return;
+            if (code === continuousCameraCodeRef.current) return;
+
+            isScanningLockedRef.current = true;
+            continuousCameraCodeRef.current = code;
+            void handleScanRef.current(code, true);
           },
           () => {
-            // ignore frame decode misses
+            // Frame decode miss: if camera moved away for > 900ms, allow scanning a label again
+            if (
+              continuousCameraCodeRef.current &&
+              Date.now() - lastFrameSeenAtRef.current > 900
+            ) {
+              continuousCameraCodeRef.current = '';
+            }
           }
         );
 
@@ -513,10 +579,10 @@ export default function StockScanner({
   }, [stopCamera]);
 
   useEffect(() => {
-    if (keepFocus && mode !== 'lookup') {
+    if (keepFocus && !cameraActive && mode !== 'lookup') {
       inputRef.current?.focus();
     }
-  }, [keepFocus, mode]);
+  }, [keepFocus, cameraActive, mode]);
 
   async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -580,8 +646,6 @@ export default function StockScanner({
       }
 
       if (soundEnabled) playScanSuccessSound();
-      setProducts((prev) => [data.product!, ...prev]);
-      setSelectedProductId(data.product.id);
       setFoundProduct(data.product);
       setUnknownBarcode(null);
       setResultCard({
@@ -606,7 +670,7 @@ export default function StockScanner({
   function feedBadgeClasses(badge: FeedBadge): string {
     switch (badge) {
       case 'STOCKED IN':
-        return 'bg-emerald-500 text-white';
+        return 'bg-[#10B981] text-white';
       case 'STOCKED OUT':
         return 'bg-[#0A0A0A] text-white';
       case 'DUPLICATE BLOCKED':
@@ -620,11 +684,11 @@ export default function StockScanner({
 
   return (
     <div className="space-y-6">
-      {/* Page Header + Segmented Pill Switcher */}
+      {/* Header + Mode Switcher */}
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
-            STRICT SINGLE-USE SERIALIZATION
+            1 LABEL = 1 PHYSICAL UNIT · SINGLE-USE ENFORCED
           </p>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
             UNIT SCANNER TERMINAL
@@ -632,7 +696,6 @@ export default function StockScanner({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Bold Segmented Pill Switcher */}
           <div className="inline-flex bg-white border border-[#E5E5E5] p-1 rounded-md">
             <button
               type="button"
@@ -691,7 +754,7 @@ export default function StockScanner({
           >
             {soundEnabled ? (
               <>
-                <Volume2 className="h-3.5 w-3.5 text-emerald-600" />
+                <Volume2 className="h-3.5 w-3.5 text-[#10B981]" />
                 AUDIO ON
               </>
             ) : (
@@ -704,17 +767,39 @@ export default function StockScanner({
         </div>
       </div>
 
-      {/* Sharp Split Layout: Left = Dark Camera Frame + Wedge Input, Right = Tactile Result + Feed */}
+      {/* Prominent Red Blocked Alert Banner on Duplicate / Blocked Scan */}
+      {resultCard && resultCard.tone === 'crimson' && (
+        <div className="rounded-md border-2 border-[#EF4444] bg-red-50 px-5 py-4 flex items-start gap-3.5 text-red-950">
+          <AlertOctagon className="h-6 w-6 text-[#EF4444] shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-sm bg-[#EF4444] text-white text-[10px] font-extrabold uppercase tracking-[0.12em]">
+                {resultCard.badge}
+              </span>
+              {resultCard.code && (
+                <span className="font-mono text-xs font-bold text-red-800">
+                  {resultCard.code}
+                </span>
+              )}
+            </div>
+            <p className="font-extrabold uppercase tracking-tight text-sm mt-1">
+              {resultCard.title}
+            </p>
+            <p className="text-xs font-medium mt-0.5">{resultCard.message}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Split Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column */}
+        {/* Left Column: Dark Camera Frame + Handheld Wedge */}
         <div className="lg:col-span-7 space-y-5">
-          {/* Dark-Framed Camera Viewfinder */}
           <div className="bg-[#0A0A0A] text-white rounded-md border border-[#0A0A0A] overflow-hidden">
             <div className="px-4 py-3 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Camera className="h-4 w-4 text-emerald-400" />
                 <span className="text-xs font-extrabold uppercase tracking-[0.1em]">
-                  OPTICAL VIEWFINDER · 2S DEBOUNCE LOCK
+                  LIVE CAMERA SCANNER · 2.5S COOLDOWN LOCK
                 </span>
               </div>
 
@@ -776,15 +861,15 @@ export default function StockScanner({
                     CAMERA STANDBY
                   </p>
                   <p className="text-xs text-neutral-400 mt-1 max-w-xs">
-                    Activate webcam or rear phone camera to scan single-use QR tags and Code 128
-                    barcodes.
+                    Each printed QR/Code 128 label represents 1 physical item. Auto-focus disables
+                    while camera is active so your phone keyboard stays hidden.
                   </p>
                 </div>
               )}
             </div>
           </div>
 
-          {/* Handheld Wedge & Product Selector Card */}
+          {/* Handheld Wedge & Manual Input */}
           <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -793,57 +878,44 @@ export default function StockScanner({
                   USB / BLUETOOTH HANDHELD WEDGE &amp; MANUAL INPUT
                 </h2>
               </div>
+
               {mode !== 'lookup' && (
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-600 cursor-pointer">
+                <label
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider ${
+                    cameraActive ? 'text-neutral-400 cursor-not-allowed' : 'text-neutral-600 cursor-pointer'
+                  }`}
+                >
                   <input
                     type="checkbox"
-                    checked={keepFocus}
+                    checked={keepFocus && !cameraActive}
+                    disabled={cameraActive}
                     onChange={(e) => setKeepFocus(e.target.checked)}
                     className="accent-[#0A0A0A]"
                   />
-                  Auto-Focus
+                  {cameraActive ? 'Focus Paused (Camera On)' : 'Auto-Focus'}
                 </label>
               )}
             </div>
 
-            {mode === 'stock_in' && (
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1.5">
-                  Target Product for Stock-In (Optional if scanning SKU-XXXXXX)
-                </label>
-                <select
-                  value={selectedProductId}
-                  onChange={(e) => setSelectedProductId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
-                >
-                  <option value="">Auto-detect from SKU prefix (SKU::ID or SKU-XXXXXX)</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku || p.barcode}) — {p.stock_quantity} IN STOCK
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void handleScanCode(manualCode);
+                void handleScanCode(manualCode, false);
               }}
               className="flex flex-col sm:flex-row gap-2.5"
             >
               <input
                 ref={inputRef}
                 type="text"
+                inputMode={cameraActive ? 'none' : 'text'}
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
                 placeholder={
                   mode === 'stock_in'
-                    ? 'Scan unique unit QR/barcode to Stock-In (+1)...'
+                    ? 'Scan generated label code (status: generated) to Stock-In...'
                     : mode === 'stock_out'
-                      ? 'Scan registered unit QR/barcode to Stock-Out (-1)...'
-                      : 'Scan barcode to inspect unit or auto-fill new product...'
+                      ? 'Scan in-stock label code to Stock-Out...'
+                      : 'Scan label code to inspect unit or auto-fill new product...'
                 }
                 className="flex-1 px-4 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] font-mono text-sm focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
               />
@@ -866,7 +938,7 @@ export default function StockScanner({
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="e.g. Drop #04 receiving or order dispatch"
+                  placeholder="e.g. Drop #04 receiving or customer dispatch"
                   className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-xs font-medium focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
                 />
               </div>
@@ -874,36 +946,29 @@ export default function StockScanner({
           </div>
         </div>
 
-        {/* Right Column: Instant Tactile Scan Result + Add Product + Recent Scan Feed */}
+        {/* Right Column: Instant Tactile Scan Result + Add Product + Feed */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Instant Tactile Scan Result Card */}
-          {resultCard && (
+          {resultCard && resultCard.tone !== 'crimson' && (
             <div
               className={`rounded-md border p-5 space-y-2 ${
                 resultCard.tone === 'emerald'
-                  ? 'bg-emerald-50 border-emerald-400 text-emerald-950'
-                  : resultCard.tone === 'crimson'
-                    ? 'bg-red-50 border-[#EF4444] text-red-950'
-                    : resultCard.tone === 'amber'
-                      ? 'bg-amber-50 border-amber-400 text-amber-950'
-                      : 'bg-[#0A0A0A] border-[#0A0A0A] text-white'
+                  ? 'bg-emerald-50 border-[#10B981] text-emerald-950'
+                  : resultCard.tone === 'amber'
+                    ? 'bg-amber-50 border-[#F59E0B] text-amber-950'
+                    : 'bg-[#0A0A0A] border-[#0A0A0A] text-white'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-[0.12em] ${
                     resultCard.tone === 'emerald'
-                      ? 'bg-emerald-600 text-white'
-                      : resultCard.tone === 'crimson'
-                        ? 'bg-[#EF4444] text-white'
-                        : resultCard.tone === 'amber'
-                          ? 'bg-amber-500 text-black'
-                          : 'bg-white text-[#0A0A0A]'
+                      ? 'bg-[#10B981] text-white'
+                      : resultCard.tone === 'amber'
+                        ? 'bg-[#F59E0B] text-black'
+                        : 'bg-white text-[#0A0A0A]'
                   }`}
                 >
-                  {resultCard.tone === 'crimson' ? (
-                    <AlertOctagon className="h-3 w-3" />
-                  ) : resultCard.tone === 'emerald' ? (
+                  {resultCard.tone === 'emerald' ? (
                     <CheckCircle2 className="h-3 w-3" />
                   ) : (
                     <Sparkles className="h-3 w-3" />
@@ -949,11 +1014,17 @@ export default function StockScanner({
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider mb-1 ${
                         foundUnit.status === 'stocked_out'
                           ? 'bg-[#EF4444] text-white'
-                          : 'bg-emerald-500 text-white'
+                          : foundUnit.status === 'generated'
+                            ? 'bg-[#F59E0B] text-black'
+                            : 'bg-[#10B981] text-white'
                       }`}
                     >
                       {foundUnit.status === 'stocked_out' && <Lock className="h-2.5 w-2.5" />}
-                      {foundUnit.status === 'stocked_out' ? 'STOCKED OUT (RETIRED)' : 'IN STOCK UNIT'}
+                      {foundUnit.status === 'stocked_out'
+                        ? 'STOCKED OUT (USED)'
+                        : foundUnit.status === 'generated'
+                          ? 'GENERATED (READY FOR IN)'
+                          : 'IN STOCK UNIT'}
                     </span>
                   )}
                   <h3 className="font-extrabold uppercase tracking-tight text-sm text-[#0A0A0A]">
@@ -1131,7 +1202,7 @@ export default function StockScanner({
                         required
                         value={newPrice}
                         onChange={(e) => setNewPrice(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold tabular-nums"
+                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
                       />
                     </div>
                     <div>
@@ -1144,7 +1215,7 @@ export default function StockScanner({
                         required
                         value={newStock}
                         onChange={(e) => setNewStock(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold tabular-nums"
+                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
                       />
                     </div>
                     <div>
@@ -1157,7 +1228,7 @@ export default function StockScanner({
                         required
                         value={newReorder}
                         onChange={(e) => setNewReorder(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold tabular-nums"
+                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
                       />
                     </div>
                   </div>

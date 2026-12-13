@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { requireAuth } from '@/lib/auth';
 import BarcodeGenerator from '@/components/barcodes/BarcodeGenerator';
-import type { Product } from '@/types/database';
+import type { InventoryUnit, Product } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,14 +14,20 @@ export default async function BarcodesPage({
   const { productId } = await searchParams;
   const supabase = await createClient();
 
-  const { data: products } = await supabase
-    .from('products')
-    .select('*')
-    .order('name', { ascending: true });
+  const [productsRes, generatedRes] = await Promise.all([
+    supabase.from('products').select('*').order('name', { ascending: true }),
+    supabase
+      .from('inventory_units')
+      .select('*')
+      .eq('status', 'generated')
+      .order('created_at', { ascending: false })
+      .limit(300),
+  ]);
 
   return (
     <BarcodeGenerator
-      products={(products || []) as Product[]}
+      products={(productsRes.data || []) as Product[]}
+      initialGeneratedUnits={(generatedRes.data || []) as InventoryUnit[]}
       initialProductId={productId || ''}
     />
   );

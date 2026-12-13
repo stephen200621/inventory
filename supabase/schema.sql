@@ -77,17 +77,37 @@ CREATE TABLE IF NOT EXISTS public.products (
 
 CREATE INDEX IF NOT EXISTS idx_products_barcode ON public.products(barcode);
 
--- 2B. INVENTORY UNITS TABLE (Strict Single-Use Serialized QR/Barcodes)
+-- 2B. INVENTORY UNITS TABLE (Single-Use Label Lifecycle)
 CREATE TABLE IF NOT EXISTS public.inventory_units (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
   unit_code TEXT UNIQUE NOT NULL,
-  status TEXT NOT NULL DEFAULT 'in_stock' CHECK (status IN ('in_stock', 'stocked_out')),
+  status TEXT NOT NULL DEFAULT 'generated' CHECK (status IN ('generated', 'in_stock', 'stocked_out')),
   stocked_in_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
-  stocked_in_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  stocked_in_at TIMESTAMPTZ,
   stocked_out_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
-  stocked_out_at TIMESTAMPTZ
+  stocked_out_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.inventory_units
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE public.inventory_units
+  ALTER COLUMN stocked_in_at DROP NOT NULL;
+
+ALTER TABLE public.inventory_units
+  ALTER COLUMN stocked_in_at DROP DEFAULT;
+
+ALTER TABLE public.inventory_units
+  DROP CONSTRAINT IF EXISTS inventory_units_status_check;
+
+ALTER TABLE public.inventory_units
+  ADD CONSTRAINT inventory_units_status_check
+  CHECK (status IN ('generated', 'in_stock', 'stocked_out'));
+
+ALTER TABLE public.inventory_units
+  ALTER COLUMN status SET DEFAULT 'generated';
 
 CREATE INDEX IF NOT EXISTS idx_inventory_units_product_id ON public.inventory_units(product_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_units_unit_code ON public.inventory_units(unit_code);
@@ -129,10 +149,11 @@ ALTER TABLE public.barcode_logs
   ADD CONSTRAINT barcode_logs_barcode_format_check
   CHECK (barcode_format IN ('QRCODE', 'CODE128', 'EAN13'));
 
--- 5. ATOMIC RPC FUNCTIONS (Strict Single-Use Unit Serialization)
+-- 5. ATOMIC RPC FUNCTIONS (Strict Single-Use Label Serialization)
+DROP FUNCTION IF EXISTS public.scan_unit_stock_in(TEXT, UUID, TEXT);
+
 CREATE OR REPLACE FUNCTION public.scan_unit_stock_in(
   p_unit_code TEXT,
-  p_product_id UUID,
   p_note TEXT DEFAULT ''
 )
 RETURNS TABLE (
@@ -149,7 +170,7 @@ DECLARE
   v_user_id UUID;
   v_is_active BOOLEAN;
   v_code TEXT;
-  v_existing public.inventory_units%ROWTYPE;
+  v_unit public.inventory_units%ROWTYPE;
   v_product public.products%ROWTYPE;
   v_new_stock INTEGER;
 BEGIN
@@ -171,46 +192,43 @@ BEGIN
     RAISE EXCEPTION 'Unit code is required';
   END IF;
 
-  IF p_product_id IS NULL THEN
-    RAISE EXCEPTION 'Product selection is required for Stock-In';
-  END IF;
-
-  SELECT * INTO v_existing
+  SELECT * INTO v_unit
   FROM public.inventory_units iu
   WHERE iu.unit_code = v_code
   FOR UPDATE;
 
-  IF FOUND THEN
-    RAISE EXCEPTION 'DUPLICATE_STOCK_IN: Code % was already used on % and cannot be scanned again.',
-      v_existing.unit_code,
-      to_char(v_existing.stocked_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS UTC');
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'UNKNOWN_LABEL: Code % is not a valid generated label.', v_code;
   END IF;
+
+  IF v_unit.status = 'in_stock' THEN
+    RAISE EXCEPTION 'DUPLICATE_SCAN: Label % was already stocked in on %. Duplicate blocked.',
+      v_unit.unit_code,
+      to_char(COALESCE(v_unit.stocked_in_at, v_unit.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS UTC');
+  END IF;
+
+  IF v_unit.status = 'stocked_out' THEN
+    RAISE EXCEPTION 'ALREADY_USED: Label % was already stocked out on % and cannot be reused.',
+      v_unit.unit_code,
+      to_char(COALESCE(v_unit.stocked_out_at, v_unit.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS UTC');
+  END IF;
+
+  UPDATE public.inventory_units
+  SET status = 'in_stock',
+      stocked_in_by = v_user_id,
+      stocked_in_at = now()
+  WHERE id = v_unit.id;
 
   SELECT * INTO v_product
   FROM public.products p
-  WHERE p.id = p_product_id
+  WHERE p.id = v_unit.product_id
   FOR UPDATE;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Product not found for Stock-In';
+    RAISE EXCEPTION 'Parent product not found for label: %', v_code;
   END IF;
 
   v_new_stock := v_product.stock_quantity + 1;
-
-  INSERT INTO public.inventory_units (
-    product_id,
-    unit_code,
-    status,
-    stocked_in_by,
-    stocked_in_at
-  )
-  VALUES (
-    v_product.id,
-    v_code,
-    'in_stock',
-    v_user_id,
-    now()
-  );
 
   UPDATE public.products
   SET stock_quantity = v_new_stock,
@@ -230,11 +248,11 @@ BEGIN
     v_user_id,
     1,
     'stock_in',
-    v_code,
+    v_unit.unit_code,
     COALESCE(p_note, '')
   );
 
-  RETURN QUERY SELECT v_product.id, v_product.name, v_code, v_new_stock;
+  RETURN QUERY SELECT v_product.id, v_product.name, v_unit.unit_code, v_new_stock;
 END;
 $$;
 
@@ -284,13 +302,17 @@ BEGIN
   FOR UPDATE;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'UNIT_NOT_FOUND: Code % is not registered in inventory.', v_code;
+    RAISE EXCEPTION 'UNKNOWN_LABEL: Code % is not registered in inventory.', v_code;
+  END IF;
+
+  IF v_unit.status = 'generated' THEN
+    RAISE EXCEPTION 'NOT_IN_STOCK: Label % has not been stocked in yet.', v_unit.unit_code;
   END IF;
 
   IF v_unit.status = 'stocked_out' THEN
-    RAISE EXCEPTION 'DUPLICATE_STOCK_OUT: Code % was already stocked out on % and cannot be scanned out again.',
+    RAISE EXCEPTION 'DUPLICATE_STOCK_OUT: Label % was already stocked out on %. Duplicate blocked.',
       v_unit.unit_code,
-      to_char(COALESCE(v_unit.stocked_out_at, now()) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS UTC');
+      to_char(COALESCE(v_unit.stocked_out_at, v_unit.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS UTC');
   END IF;
 
   UPDATE public.inventory_units
@@ -305,7 +327,7 @@ BEGIN
   FOR UPDATE;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Parent product not found for code: %', v_code;
+    RAISE EXCEPTION 'Parent product not found for label: %', v_code;
   END IF;
 
   v_new_stock := GREATEST(0, v_product.stock_quantity - 1);
@@ -336,7 +358,7 @@ BEGIN
 END;
 $$;
 
--- Legacy general stock adjustment helper (Admin adjustments / master SKU support)
+-- Legacy general stock adjustment helper (Admin manual adjustments)
 CREATE OR REPLACE FUNCTION public.adjust_inventory_stock(
   p_barcode TEXT,
   p_change INTEGER,
@@ -482,8 +504,8 @@ GRANT SELECT ON public.inventory_units TO authenticated;
 GRANT SELECT ON public.inventory_transactions TO authenticated;
 GRANT SELECT, INSERT ON public.barcode_logs TO authenticated;
 
-REVOKE ALL ON FUNCTION public.scan_unit_stock_in(TEXT, UUID, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.scan_unit_stock_in(TEXT, UUID, TEXT) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.scan_unit_stock_in(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.scan_unit_stock_in(TEXT, TEXT) TO authenticated, service_role;
 
 REVOKE ALL ON FUNCTION public.scan_unit_stock_out(TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.scan_unit_stock_out(TEXT, TEXT) TO authenticated, service_role;
