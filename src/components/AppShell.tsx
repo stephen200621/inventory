@@ -9,6 +9,8 @@ import type { TopBarMetrics } from '@/lib/metrics';
 import {
   Barcode,
   Boxes,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   LayoutDashboard,
   LogOut,
@@ -20,19 +22,64 @@ import {
   X,
 } from 'lucide-react';
 
-interface NavItem {
+interface SidebarNavItem {
   href: string;
   label: string;
+  icon: typeof LayoutDashboard;
+  matchPrefixes: string[];
   adminOnly?: boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { href: '/admin', label: 'Dashboard', adminOnly: true },
-  { href: '/inventory', label: 'Inventory' },
-  { href: '/barcodes', label: 'Labels' },
-  { href: '/admin/products', label: 'Products', adminOnly: true },
-  { href: '/admin/users', label: 'Team', adminOnly: true },
-  { href: '/admin/logs', label: 'Logs', adminOnly: true },
+const PRIMARY_NAV: SidebarNavItem[] = [
+  {
+    href: '/dashboard',
+    label: 'Dashboard',
+    icon: LayoutDashboard,
+    matchPrefixes: ['/dashboard', '/admin'],
+    adminOnly: true,
+  },
+  {
+    href: '/inventory',
+    label: 'Inventory',
+    icon: Boxes,
+    matchPrefixes: ['/inventory'],
+  },
+  {
+    href: '/scan',
+    label: 'Scanner',
+    icon: QrCode,
+    matchPrefixes: ['/scan'],
+  },
+  {
+    href: '/labels',
+    label: 'Labels',
+    icon: Barcode,
+    matchPrefixes: ['/labels', '/barcodes'],
+  },
+];
+
+const ADMIN_NAV: SidebarNavItem[] = [
+  {
+    href: '/products',
+    label: 'Products',
+    icon: Package,
+    matchPrefixes: ['/products', '/admin/products'],
+    adminOnly: true,
+  },
+  {
+    href: '/admin/users',
+    label: 'Team',
+    icon: Users,
+    matchPrefixes: ['/admin/users'],
+    adminOnly: true,
+  },
+  {
+    href: '/admin/logs',
+    label: 'Audit Logs',
+    icon: ClipboardList,
+    matchPrefixes: ['/admin/logs'],
+    adminOnly: true,
+  },
 ];
 
 export default function AppShell({
@@ -47,14 +94,21 @@ export default function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [quickSearch, setQuickSearch] = useState('');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  const visibleNav = NAV_ITEMS.filter((item) => !item.adminOnly || profile.role === 'admin');
+  const isAdmin = profile.role === 'admin';
+  const primaryItems = PRIMARY_NAV.filter((item) => !item.adminOnly || isAdmin);
+  const adminItems = isAdmin ? ADMIN_NAV : [];
 
-  function isActive(href: string): boolean {
-    if (href === '/admin') return pathname === '/admin';
-    return pathname === href || pathname.startsWith(`${href}/`);
+  function isActive(item: SidebarNavItem): boolean {
+    if (item.href === '/dashboard') {
+      return pathname === '/dashboard' || pathname === '/admin';
+    }
+    return item.matchPrefixes.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    );
   }
 
   function handleSearchSubmit(e: React.FormEvent) {
@@ -75,241 +129,308 @@ export default function AppShell({
     }
   }
 
-  const mobileTabs =
-    profile.role === 'admin'
-      ? [
-          { href: '/admin', label: 'Dash', icon: LayoutDashboard },
-          { href: '/inventory', label: 'Catalog', icon: Boxes },
-          { href: '/scan', label: 'Scan', icon: QrCode },
-          { href: '/barcodes', label: 'Labels', icon: Barcode },
-        ]
-      : [
-          { href: '/inventory', label: 'Catalog', icon: Boxes },
-          { href: '/scan', label: 'Scan', icon: QrCode },
-          { href: '/barcodes', label: 'Labels', icon: Barcode },
-        ];
+  function renderNavLink(item: SidebarNavItem, isCompact: boolean) {
+    const Icon = item.icon;
+    const active = isActive(item);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={() => setMobileDrawerOpen(false)}
+        title={isCompact ? item.label : undefined}
+        className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition ${
+          isCompact ? 'justify-center' : ''
+        } ${
+          active
+            ? 'bg-[#FCEFD9] text-[#B45309] shadow-[0_1px_2px_rgba(28,25,23,0.06)]'
+            : 'text-[#78716C] hover:bg-[#FFFDF9]/75 hover:text-[#1C1917]'
+        }`}
+      >
+        <Icon
+          className={`h-4 w-4 shrink-0 transition ${
+            active ? 'text-[#B45309]' : 'text-[#78716C] group-hover:text-[#1C1917]'
+          }`}
+        />
+        {!isCompact && <span className="truncate flex-1">{item.label}</span>}
+        {active && !isCompact && (
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 rounded-full bg-[#B45309] shrink-0"
+          />
+        )}
+      </Link>
+    );
+  }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F6F6] text-[#0A0A0A]">
-      {/* Slim Top Black Announcement / Live Metrics Bar */}
-      <div className="no-print bg-[#0A0A0A] text-white text-[11px] font-bold tracking-[0.14em] uppercase">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-8 flex items-center justify-between gap-4 overflow-x-auto whitespace-nowrap">
-          <div className="flex items-center gap-4 tabular-nums">
-            <span>TOTAL UNITS IN STOCK: {metrics.totalUnits.toLocaleString()}</span>
-            <span className="text-neutral-600">·</span>
-            <span className={metrics.lowStockCount > 0 ? 'text-amber-400' : 'text-emerald-400'}>
-              LOW STOCK ALERTS: {metrics.lowStockCount}
-            </span>
-            <span className="text-neutral-600">·</span>
-            <span>TODAY&apos;S SCANS: {metrics.scansToday}</span>
-          </div>
-          <div className="hidden md:flex items-center gap-2 text-neutral-400">
-            <span className="truncate max-w-[200px]">
-              {profile.full_name || profile.email}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Sticky White Top Navigation Bar */}
-      <header className="no-print sticky top-0 z-30 bg-white border-b border-[#E5E5E5]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          {/* Left: Brand Wordmark + Mobile Menu Trigger */}
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="lg:hidden p-2 -ml-2 border border-[#E5E5E5] rounded-md text-[#0A0A0A] hover:bg-[#F6F6F6]"
-              aria-label="Toggle menu"
-            >
-              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            </button>
-
-            <Link
-              href={profile.role === 'admin' ? '/admin' : '/inventory'}
-              className="flex items-center gap-2.5 group"
-            >
-              <span className="h-7 w-7 bg-[#0A0A0A] text-white flex items-center justify-center rounded-sm font-extrabold text-xs tracking-tighter">
-                SP
-              </span>
-              <span className="font-extrabold text-base sm:text-lg tracking-[-0.03em] uppercase text-[#0A0A0A]">
-                STOCKPULSE
-              </span>
-            </Link>
-          </div>
-
-          {/* Center: Inline Quick-Search Bar */}
-          <form
-            onSubmit={handleSearchSubmit}
-            className="hidden md:flex flex-1 max-w-md relative"
+    <div className="min-h-screen flex text-[#1C1917]">
+      {/* Desktop Collapsible Translucent Ivory Sidebar */}
+      <aside
+        className={`no-print print:hidden hidden lg:flex flex-col sticky top-0 h-screen shrink-0 bg-[#FAF7F2]/72 backdrop-blur-xl border-r border-[#D8CFC2]/70 transition-[width] duration-200 z-30 ${
+          collapsed ? 'w-[76px]' : 'w-60'
+        }`}
+      >
+        {/* Top Logo & Collapse Toggle */}
+        <div className="h-16 px-4 border-b border-[#D8CFC2]/70 flex items-center justify-between gap-2">
+          <Link
+            href={isAdmin ? '/dashboard' : '/inventory'}
+            className={`flex items-center gap-2.5 min-w-0 ${
+              collapsed ? 'justify-center mx-auto' : ''
+            }`}
           >
-            <Search className="h-4 w-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={quickSearch}
-              onChange={(e) => setQuickSearch(e.target.value)}
-              placeholder="SEARCH SKU, BARCODE, OR DROP..."
-              className="w-full pl-10 pr-4 py-2 bg-[#F6F6F6] border border-[#E5E5E5] rounded-md text-xs font-medium tracking-wide placeholder:text-neutral-400 focus:outline-none focus:bg-white focus:border-[#0A0A0A] transition"
-            />
-          </form>
+            <span className="h-9 w-9 shrink-0 rounded-xl bg-[#18181B] text-[#FAF8F5] flex items-center justify-center font-bold text-xs tracking-tight shadow-sm">
+              SP
+            </span>
+            {!collapsed && (
+              <div className="min-w-0">
+                <span className="font-bold text-base tracking-tight text-[#1C1917] block leading-none">
+                  StockPulse
+                </span>
+                <span className="text-[10px] font-medium text-[#78716C] tracking-wide">
+                  Editorial Studio
+                </span>
+              </div>
+            )}
+          </Link>
 
-          {/* Right: Crisp Uppercase Nav Links + Role Pill + Solid Black SCAN CTA */}
-          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
-            <nav className="hidden lg:flex items-center gap-5">
-              {visibleNav.map((item) => {
-                const active = isActive(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`text-xs font-bold uppercase tracking-[0.08em] py-1 border-b-2 transition ${
-                      active
-                        ? 'text-[#0A0A0A] border-[#0A0A0A]'
-                        : 'text-neutral-500 border-transparent hover:text-[#0A0A0A]'
+          {!collapsed && (
+            <button
+              suppressHydrationWarning
+              type="button"
+              onClick={() => setCollapsed(true)}
+              title="Collapse sidebar"
+              className="p-1.5 rounded-lg text-[#78716C] hover:text-[#1C1917] hover:bg-[#FFFDF9]/75 transition"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {collapsed && (
+          <div className="px-2 pt-2.5 flex justify-center">
+            <button
+              suppressHydrationWarning
+              type="button"
+              onClick={() => setCollapsed(false)}
+              title="Expand sidebar"
+              className="p-1.5 rounded-lg text-[#78716C] hover:text-[#1C1917] hover:bg-[#FFFDF9]/75 transition"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Navigation Links */}
+        <div className="flex-1 overflow-y-auto py-5 px-3 space-y-6">
+          <div className="space-y-1">
+            {!collapsed && (
+              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#78716C]">
+                Workspace
+              </p>
+            )}
+            {primaryItems.map((item) => renderNavLink(item, collapsed))}
+          </div>
+
+          {adminItems.length > 0 && (
+            <div className="space-y-1 pt-4 border-t border-[#D8CFC2]/65">
+              {!collapsed && (
+                <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#78716C]">
+                  Administration
+                </p>
+              )}
+              {adminItems.map((item) => renderNavLink(item, collapsed))}
+            </div>
+          )}
+        </div>
+
+        {/* Pinned User Badge & Sign Out */}
+        <div className="p-3 border-t border-[#D8CFC2]/70 space-y-2.5">
+          {!collapsed ? (
+            <div className="px-3 py-2.5 rounded-xl bg-[#FFFDF9]/65 border border-[#D8CFC2]/75">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#1C1917] truncate">
+                  {profile.full_name || profile.email}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider shrink-0 ${
+                    isAdmin
+                      ? 'bg-[#FCEFD9] text-[#B45309]'
+                      : 'bg-[#E6F2EC] text-[#2F6B4F]'
+                  }`}
+                >
+                  {profile.role}
+                </span>
+              </div>
+              <p className="text-[11px] font-mono text-[#78716C] truncate mt-0.5">
+                {profile.email}
+              </p>
+            </div>
+          ) : (
+            <div className="flex justify-center">
+              <span
+                title={`${profile.full_name || profile.email} (${profile.role.toUpperCase()})`}
+                className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                  isAdmin ? 'bg-[#FCEFD9] text-[#B45309]' : 'bg-[#E6F2EC] text-[#2F6B4F]'
+                }`}
+              >
+                {isAdmin ? 'ADM' : 'STF'}
+              </span>
+            </div>
+          )}
+
+          <button
+            suppressHydrationWarning
+            type="button"
+            onClick={handleSignOut}
+            disabled={signingOut}
+            title="Sign Out"
+            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[#D8CFC2]/75 bg-[#FFFDF9]/55 hover:bg-[#FDE8E8] hover:border-[#B91C1C]/35 hover:text-[#B91C1C] text-xs font-semibold text-[#78716C] transition disabled:opacity-50 ${
+              collapsed ? 'justify-center' : ''
+            }`}
+          >
+            <LogOut className="h-3.5 w-3.5 shrink-0" />
+            {!collapsed && <span>{signingOut ? 'Signing out...' : 'Sign Out'}</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Slide-Out Drawer */}
+      {mobileDrawerOpen && (
+        <div className="no-print print:hidden lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-[#1C1917]/30 backdrop-blur-xs"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <aside className="relative z-10 w-64 max-w-[82vw] h-full bg-[#FAF7F2]/92 backdrop-blur-xl border-r border-[#D8CFC2]/80 flex flex-col shadow-xl">
+            <div className="h-16 px-4 border-b border-[#D8CFC2]/70 flex items-center justify-between">
+              <Link
+                href={isAdmin ? '/dashboard' : '/inventory'}
+                onClick={() => setMobileDrawerOpen(false)}
+                className="flex items-center gap-2.5"
+              >
+                <span className="h-8 w-8 rounded-xl bg-[#18181B] text-[#FAF8F5] flex items-center justify-center font-bold text-xs">
+                  SP
+                </span>
+                <span className="font-bold text-base tracking-tight text-[#1C1917]">
+                  StockPulse
+                </span>
+              </Link>
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="p-1.5 rounded-lg text-[#78716C] hover:text-[#1C1917]"
+                aria-label="Close navigation"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto py-4 px-3 space-y-5">
+              <div className="space-y-1">
+                <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#78716C]">
+                  Workspace
+                </p>
+                {primaryItems.map((item) => renderNavLink(item, false))}
+              </div>
+
+              {adminItems.length > 0 && (
+                <div className="space-y-1 pt-4 border-t border-[#D8CFC2]/65">
+                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#78716C]">
+                    Administration
+                  </p>
+                  {adminItems.map((item) => renderNavLink(item, false))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 border-t border-[#D8CFC2]/70 space-y-2.5">
+              <div className="px-3 py-2.5 rounded-xl bg-[#FFFDF9]/75 border border-[#D8CFC2]/75">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#1C1917] truncate">
+                    {profile.full_name || profile.email}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                      isAdmin ? 'bg-[#FCEFD9] text-[#B45309]' : 'bg-[#E6F2EC] text-[#2F6B4F]'
                     }`}
                   >
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
+                    {profile.role}
+                  </span>
+                </div>
+                <p className="text-[11px] font-mono text-[#78716C] truncate mt-0.5">
+                  {profile.email}
+                </p>
+              </div>
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[#D8CFC2]/75 bg-[#FFFDF9]/65 text-xs font-semibold text-[#B91C1C]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
 
-            <span
-              className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-sm text-[10px] font-extrabold uppercase tracking-[0.12em] border ${
-                profile.role === 'admin'
-                  ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                  : 'bg-[#F6F6F6] text-[#0A0A0A] border-[#E5E5E5]'
-              }`}
+      {/* Main Column + Clean Top Header Bar */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="no-print print:hidden sticky top-0 z-20 h-16 bg-[#FAF7F2]/62 backdrop-blur-xl border-b border-[#D8CFC2]/70 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <button
+              suppressHydrationWarning
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="lg:hidden p-2 rounded-xl bg-[#FFFDF9]/75 border border-[#D8CFC2]/75 text-[#1C1917]"
+              aria-label="Open menu"
             >
-              {profile.role}
+              <Menu className="h-4 w-4" />
+            </button>
+
+            <form
+              onSubmit={handleSearchSubmit}
+              className="relative flex-1 max-w-md"
+            >
+              <Search className="h-4 w-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                suppressHydrationWarning
+                type="text"
+                value={quickSearch}
+                onChange={(e) => setQuickSearch(e.target.value)}
+                placeholder="Search items, SKUs, or collections..."
+                className="w-full pl-10 pr-4 py-2 bg-[#FFFDF9]/75 border border-[#D8CFC2]/75 rounded-full text-xs font-medium text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#18181B] transition"
+              />
+            </form>
+          </div>
+
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <div className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#FFFDF9]/70 border border-[#D8CFC2]/75 text-[11px] font-semibold text-[#78716C] tabular-nums">
+              <span className="h-2 w-2 rounded-full bg-[#2F6B4F]" />
+              <span>{metrics.totalUnits.toLocaleString('en-IN')} Units Live</span>
+            </div>
+
+            <span className="inline-flex items-center px-3 py-1.5 rounded-full bg-[#FFFDF9]/75 border border-[#D8CFC2]/75 text-[11px] font-bold text-[#1C1917] tabular-nums">
+              INR (₹)
             </span>
 
             <Link
               href="/scan"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0A0A0A] hover:bg-neutral-800 text-white text-xs font-extrabold uppercase tracking-[0.1em] rounded-md transition"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] text-xs font-semibold shadow-[0_6px_18px_rgba(24,24,27,0.16)] hover:-translate-y-0.5 transition"
             >
               <QrCode className="h-3.5 w-3.5" />
-              <span>SCAN</span>
+              <span>Open Scanner</span>
             </Link>
-
-            <button
-              type="button"
-              onClick={handleSignOut}
-              disabled={signingOut}
-              title="Sign Out"
-              className="hidden sm:inline-flex items-center justify-center p-2 border border-[#E5E5E5] rounded-md text-neutral-600 hover:text-[#0A0A0A] hover:border-[#0A0A0A] transition disabled:opacity-50"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
           </div>
-        </div>
+        </header>
 
-        {/* Mobile Drawer Menu */}
-        {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-[#E5E5E5] bg-white px-4 py-4 space-y-4">
-            <form onSubmit={handleSearchSubmit} className="relative">
-              <Search className="h-4 w-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={quickSearch}
-                onChange={(e) => setQuickSearch(e.target.value)}
-                placeholder="SEARCH SKU OR PRODUCT..."
-                className="w-full pl-9 pr-3 py-2 bg-[#F6F6F6] border border-[#E5E5E5] rounded-md text-xs font-medium"
-              />
-            </form>
-
-            <div className="grid grid-cols-2 gap-2">
-              {visibleNav.map((item) => {
-                const active = isActive(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`px-3 py-2.5 rounded-md text-xs font-bold uppercase tracking-wider border ${
-                      active
-                        ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                        : 'bg-[#F6F6F6] text-[#0A0A0A] border-[#E5E5E5]'
-                    }`}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </div>
-
-            <div className="pt-2 border-t border-[#E5E5E5] flex items-center justify-between text-xs">
-              <span className="text-neutral-500 truncate">{profile.email}</span>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-rose-600"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign Out
-              </button>
-            </div>
-          </div>
-        )}
-      </header>
-
-      {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 lg:pb-10">
-        {children}
-      </main>
-
-      {/* Mobile Bottom Tab Bar */}
-      <nav
-        className={`no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E5E5E5] grid ${
-          profile.role === 'admin' ? 'grid-cols-5' : 'grid-cols-4'
-        } h-16`}
-      >
-        {mobileTabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = isActive(tab.href);
-          return (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider ${
-                active ? 'text-[#0A0A0A]' : 'text-neutral-400'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-            </Link>
-          );
-        })}
-
-        {profile.role === 'admin' ? (
-          <Link
-            href="/admin/products"
-            className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider ${
-              isActive('/admin/products') || isActive('/admin/users') || isActive('/admin/logs')
-                ? 'text-[#0A0A0A]'
-                : 'text-neutral-400'
-            }`}
-          >
-            <Package className="h-4 w-4" />
-            <span>Manage</span>
-          </Link>
-        ) : (
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="flex flex-col items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-neutral-400"
-          >
-            <LogOut className="h-4 w-4" />
-            <span>Exit</span>
-          </button>
-        )}
-      </nav>
-
-      {/* Hidden icon imports kept clean if needed */}
-      <span className="hidden">
-        <ClipboardList />
-        <Users />
-      </span>
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

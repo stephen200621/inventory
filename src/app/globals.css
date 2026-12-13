@@ -1,25 +1,72 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
 @layer base {
   :root {
-    --canvas: #f6f6f6;
-    --surface: #ffffff;
-    --ink: #0a0a0a;
-    --border-hairline: #e5e5e5;
+    --bg-alabaster: #f4f1ec;
+    --glass-ivory: rgba(255, 253, 249, 0.58);
+    --glass-sidebar: rgba(250, 247, 242, 0.72);
+    --border-sand: rgba(216, 207, 194, 0.75);
+    --text-espresso: #1c1917;
+    --text-stone: #78716c;
+    --cta-jet: #18181b;
+    --cta-white: #faf8f5;
+    --status-sage: #e6f2ec;
+    --status-forest: #2f6b4f;
+    --status-sand: #fcefd9;
+    --status-amber: #b45309;
+    --status-rose: #fde8e8;
+    --status-crimson: #b91c1c;
   }
 
   body {
-    background-color: #f6f6f6;
-    color: #0a0a0a;
+    background-color: var(--bg-alabaster);
+    color: var(--text-espresso);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth laser beam inside /scan optical viewfinder */
+@keyframes laser-sweep {
+  0%,
+  100% {
+    top: 12%;
+    opacity: 0.72;
+  }
+  50% {
+    top: 86%;
+    opacity: 1;
+  }
+}
+
+.animate-laser-sweep {
+  animation: laser-sweep 2.2s ease-in-out infinite;
 }
 
 /* ==========================================================================
    Barcode & QR Label Print Rules (Thermal 50x25mm & A4 Sticker Sheets)
    ========================================================================== */
 @media print {
+  html,
   body {
     background: #ffffff !important;
     color: #000000 !important;
@@ -46,6 +93,8 @@
     padding: 1.5mm 2mm !important;
     margin: 0 !important;
     border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
     box-sizing: border-box !important;
     display: flex !important;
     flex-direction: column !important;
@@ -66,11 +115,14 @@
     grid-template-columns: repeat(3, 1fr) !important;
     gap: 4mm !important;
     width: 100% !important;
+    background: #ffffff !important;
   }
 
   .a4-label {
     border: 0.25mm dashed #d4d4d4 !important;
     padding: 2.5mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
     display: flex !important;
     flex-direction: column !important;
     align-items: center !important;

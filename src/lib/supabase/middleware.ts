@@ -86,7 +86,12 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(dest);
   }
 
-  if (pathname.startsWith('/admin') && profile.role !== 'admin') {
+  if (
+    (pathname.startsWith('/admin') ||
+      pathname.startsWith('/dashboard') ||
+      pathname.startsWith('/products')) &&
+    profile.role !== 'admin'
+  ) {
     const unauthorizedUrl = request.nextUrl.clone();
     unauthorizedUrl.pathname = '/unauthorized';
     unauthorizedUrl.search = '';

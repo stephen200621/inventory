@@ -50,20 +50,17 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [processing, setProcessing] = useState(false);
 
-  // Camera state
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameras, setCameras] = useState<Array<{ id: string; label: string }>>([]);
   const [selectedCameraId, setSelectedCameraId] = useState<string>('');
 
-  // Lookup / Add Product state
   const [foundProduct, setFoundProduct] = useState<Product | null>(null);
   const [foundUnit, setFoundUnit] = useState<InventoryUnit | null>(null);
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
   const [lookupData, setLookupData] = useState<BarcodeLookupResult | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
 
-  // New Product Form (Admin)
   const [newName, setNewName] = useState('');
   const [newSku, setNewSku] = useState('');
   const [newCategory, setNewCategory] = useState('General');
@@ -75,9 +72,8 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
 
-  // Instant tactile scan result card & live feed
   const [resultCard, setResultCard] = useState<{
-    tone: 'emerald' | 'dark' | 'crimson' | 'amber';
+    tone: 'emerald' | 'copper' | 'crimson';
     badge: string;
     title: string;
     code: string;
@@ -92,7 +88,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
     clear: () => void;
   } | null>(null);
 
-  // Hard camera scan lock + 2.5s cooldown + continuous same-code block refs
   const isScanningLockedRef = useRef(false);
   const continuousCameraCodeRef = useRef('');
   const lastFrameSeenAtRef = useRef(0);
@@ -103,7 +98,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
   useEffect(() => {
     cameraActiveRef.current = cameraActive;
     if (cameraActive) {
-      // Prevent mobile keyboard from popping up over the live viewfinder
       inputRef.current?.blur();
     }
   }, [cameraActive]);
@@ -133,7 +127,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
 
       const supabase = createClient();
 
-      // 1. Check serialized inventory_units first
       const { data: unitRow } = await supabase
         .from('inventory_units')
         .select('*, product:products(*)')
@@ -168,7 +161,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
         } else if (typedUnit.status === 'generated') {
           if (soundEnabled) playScanSuccessSound();
           setResultCard({
-            tone: 'amber',
+            tone: 'copper',
             badge: 'GENERATED LABEL',
             title: parent.name,
             code: barcode,
@@ -201,7 +194,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
         return;
       }
 
-      // 2. Check master product barcode
       const { data: existing } = await supabase
         .from('products')
         .select('*')
@@ -228,7 +220,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
         return;
       }
 
-      // 3. Unknown barcode -> query public APIs for auto-fill
       setUnknownBarcode(barcode);
       setLookupLoading(true);
       setNewSku(generateInternalSku());
@@ -252,7 +243,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
           setNewImageUrl(data.imageUrl || null);
           if (soundEnabled) playScanSuccessSound();
           setResultCard({
-            tone: 'amber',
+            tone: 'copper',
             badge: 'EXTERNAL MATCH',
             title: data.name || barcode,
             code: barcode,
@@ -269,7 +260,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
         } else {
           if (soundEnabled) playScanErrorSound();
           setResultCard({
-            tone: 'amber',
+            tone: 'copper',
             badge: 'NEW PRODUCT',
             title: 'Unregistered Barcode',
             code: barcode,
@@ -383,7 +374,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
           return;
         }
 
-        // mode === 'stock_out'
         const res = await fetch('/api/units/scan-out', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -437,7 +427,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
         const result = payload.result;
         if (soundEnabled) playScanSuccessSound();
         setResultCard({
-          tone: 'dark',
+          tone: 'copper',
           badge: 'STOCKED OUT (-1)',
           title: result.product_name,
           code: result.unit_code,
@@ -456,7 +446,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
         setManualCode('');
 
         if (fromCamera) {
-          // Hold camera lock for an extra 2.5 seconds AFTER API finishes
           if (cooldownTimerRef.current) {
             clearTimeout(cooldownTimerRef.current);
           }
@@ -465,7 +454,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
           }, 2500);
         }
 
-        // Only re-focus the USB/manual input when camera is OFF (prevents mobile keyboard pop-up)
         if (keepFocus && !cameraActiveRef.current && mode !== 'lookup') {
           setTimeout(() => inputRef.current?.focus(), 60);
         }
@@ -539,8 +527,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
             if (!code) return;
 
             lastFrameSeenAtRef.current = Date.now();
-
-            // Hard lock + continuous same-code block until camera moves away
             if (isScanningLockedRef.current) return;
             if (code === continuousCameraCodeRef.current) return;
 
@@ -549,7 +535,6 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
             void handleScanRef.current(code, true);
           },
           () => {
-            // Frame decode miss: if camera moved away for > 900ms, allow scanning a label again
             if (
               continuousCameraCodeRef.current &&
               Date.now() - lastFrameSeenAtRef.current > 900
@@ -670,34 +655,35 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
   function feedBadgeClasses(badge: FeedBadge): string {
     switch (badge) {
       case 'STOCKED IN':
-        return 'bg-[#10B981] text-white';
+        return 'bg-[#E6F2EC] text-[#2F6B4F]';
       case 'STOCKED OUT':
-        return 'bg-[#0A0A0A] text-white';
+        return 'bg-[#FCEFD9] text-[#B45309]';
       case 'DUPLICATE BLOCKED':
-        return 'bg-[#EF4444] text-white';
+        return 'bg-[#FDE8E8] text-[#B91C1C]';
       case 'ERROR':
-        return 'bg-rose-100 text-rose-800 border border-rose-300';
+        return 'bg-[#FDE8E8] text-[#B91C1C]';
       default:
-        return 'bg-[#F6F6F6] text-[#0A0A0A] border border-[#E5E5E5]';
+        return 'bg-[#F3EFE9] text-[#78716C]';
     }
   }
 
+  const isDuplicateOrError = resultCard?.tone === 'crimson';
+
   return (
     <div className="space-y-6">
-      {/* Header + Mode Switcher */}
-      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-[#D8CFC2]/70 pb-5">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
-            1 LABEL = 1 PHYSICAL UNIT · SINGLE-USE ENFORCED
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#78716C]">
+            1 Label = 1 Physical Unit · Single-Use Enforced
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
-            UNIT SCANNER TERMINAL
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1917] mt-0.5">
+            Unit Scanner Terminal
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex bg-white border border-[#E5E5E5] p-1 rounded-md">
-            <button
+          <div className="inline-flex bg-[#FFFDF9]/75 backdrop-blur-md border border-[#D8CFC2]/75 p-1 rounded-xl">
+            <button suppressHydrationWarning
               type="button"
               onClick={() => {
                 setMode('stock_in');
@@ -705,17 +691,17 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                 setFoundUnit(null);
                 setUnknownBarcode(null);
               }}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-extrabold uppercase tracking-[0.08em] transition ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition ${
                 mode === 'stock_in'
-                  ? 'bg-[#0A0A0A] text-white'
-                  : 'text-neutral-500 hover:text-[#0A0A0A]'
+                  ? 'bg-[#18181B] text-[#FAF8F5]'
+                  : 'text-[#78716C] hover:text-[#1C1917]'
               }`}
             >
               <ArrowUpCircle className="h-3.5 w-3.5" />
-              STOCK IN
+              Stock In
             </button>
 
-            <button
+            <button suppressHydrationWarning
               type="button"
               onClick={() => {
                 setMode('stock_out');
@@ -723,96 +709,104 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                 setFoundUnit(null);
                 setUnknownBarcode(null);
               }}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-extrabold uppercase tracking-[0.08em] transition ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition ${
                 mode === 'stock_out'
-                  ? 'bg-[#0A0A0A] text-white'
-                  : 'text-neutral-500 hover:text-[#0A0A0A]'
+                  ? 'bg-[#18181B] text-[#FAF8F5]'
+                  : 'text-[#78716C] hover:text-[#1C1917]'
               }`}
             >
               <ArrowDownCircle className="h-3.5 w-3.5" />
-              STOCK OUT
+              Stock Out
             </button>
 
-            <button
+            <button suppressHydrationWarning
               type="button"
               onClick={() => setMode('lookup')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-extrabold uppercase tracking-[0.08em] transition ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition ${
                 mode === 'lookup'
-                  ? 'bg-[#0A0A0A] text-white'
-                  : 'text-neutral-500 hover:text-[#0A0A0A]'
+                  ? 'bg-[#18181B] text-[#FAF8F5]'
+                  : 'text-[#78716C] hover:text-[#1C1917]'
               }`}
             >
               <Search className="h-3.5 w-3.5" />
-              {isAdmin ? 'ADD PRODUCT' : 'LOOKUP'}
+              {isAdmin ? 'Add Product' : 'Lookup'}
             </button>
           </div>
 
-          <button
+          <button suppressHydrationWarning
             type="button"
             onClick={() => setSoundEnabled((prev) => !prev)}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-md border border-[#E5E5E5] bg-white hover:border-[#0A0A0A] text-xs font-bold uppercase tracking-wider transition"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full border border-[#D8CFC2]/80 bg-[#FFFDF9]/75 hover:border-[#18181B] text-xs font-semibold text-[#1C1917] transition"
           >
             {soundEnabled ? (
               <>
-                <Volume2 className="h-3.5 w-3.5 text-[#10B981]" />
-                AUDIO ON
+                <Volume2 className="h-3.5 w-3.5 text-[#2F6B4F]" />
+                Audio On
               </>
             ) : (
               <>
-                <VolumeX className="h-3.5 w-3.5 text-neutral-400" />
-                MUTED
+                <VolumeX className="h-3.5 w-3.5 text-[#78716C]" />
+                Muted
               </>
             )}
           </button>
         </div>
       </div>
 
-      {/* Prominent Red Blocked Alert Banner on Duplicate / Blocked Scan */}
       {resultCard && resultCard.tone === 'crimson' && (
-        <div className="rounded-md border-2 border-[#EF4444] bg-red-50 px-5 py-4 flex items-start gap-3.5 text-red-950">
-          <AlertOctagon className="h-6 w-6 text-[#EF4444] shrink-0 mt-0.5" />
+        <div className="rounded-2xl border border-[#B91C1C]/30 bg-[#FDE8E8] px-5 py-4 flex items-start gap-3.5 text-[#B91C1C] shadow-sm">
+          <AlertOctagon className="h-6 w-6 text-[#B91C1C] shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2 py-0.5 rounded-sm bg-[#EF4444] text-white text-[10px] font-extrabold uppercase tracking-[0.12em]">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#B91C1C] text-white text-[10px] font-bold uppercase tracking-wider">
                 {resultCard.badge}
               </span>
               {resultCard.code && (
-                <span className="font-mono text-xs font-bold text-red-800">
+                <span className="font-mono text-xs font-semibold text-[#B91C1C]">
                   {resultCard.code}
                 </span>
               )}
             </div>
-            <p className="font-extrabold uppercase tracking-tight text-sm mt-1">
-              {resultCard.title}
-            </p>
-            <p className="text-xs font-medium mt-0.5">{resultCard.message}</p>
+            <p className="font-bold text-sm text-[#1C1917] mt-1">{resultCard.title}</p>
+            <p className="text-xs font-medium text-[#B91C1C] mt-0.5">{resultCard.message}</p>
           </div>
         </div>
       )}
 
-      {/* Split Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Dark Camera Frame + Handheld Wedge */}
         <div className="lg:col-span-7 space-y-5">
-          <div className="bg-[#0A0A0A] text-white rounded-md border border-[#0A0A0A] overflow-hidden">
-            <div className="px-4 py-3 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
+          {/* Optical Viewfinder inside Frosted Ivory Frame */}
+          <div
+            className={`bg-[#FFFDF9]/58 backdrop-blur-md text-[#1C1917] rounded-2xl border shadow-[0_8px_30px_rgba(28,25,23,0.05)] overflow-hidden transition-colors duration-300 ${
+              isDuplicateOrError ? 'border-[#B91C1C]/70' : 'border-[#D8CFC2]/75'
+            }`}
+          >
+            <div className="px-4 py-3 border-b border-[#D8CFC2]/70 flex flex-wrap items-center justify-between gap-2 bg-[#FAF7F2]/80">
               <div className="flex items-center gap-2">
-                <Camera className="h-4 w-4 text-emerald-400" />
-                <span className="text-xs font-extrabold uppercase tracking-[0.1em]">
-                  LIVE CAMERA SCANNER · 2.5S COOLDOWN LOCK
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    isDuplicateOrError
+                      ? 'bg-[#B91C1C] animate-ping'
+                      : cameraActive
+                        ? 'bg-[#2F6B4F] animate-pulse'
+                        : 'bg-[#78716C]/50'
+                  }`}
+                />
+                <span className="text-xs font-bold text-[#1C1917]">
+                  Live Camera Scanner · 2.5s Cooldown Lock
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
                 {cameras.length > 1 && (
-                  <select
+                  <select suppressHydrationWarning
                     value={selectedCameraId}
                     onChange={(e) => {
                       const nextId = e.target.value;
                       setSelectedCameraId(nextId);
                       if (cameraActive) void startCamera(nextId);
                     }}
-                    className="px-2.5 py-1 rounded-sm bg-neutral-900 border border-neutral-700 text-[11px] text-white max-w-[160px]"
+                    className="px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#D8CFC2]/80 text-[11px] text-[#1C1917] max-w-[160px]"
                   >
                     {cameras.map((cam) => (
                       <option key={cam.id} value={cam.id}>
@@ -823,44 +817,84 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                 )}
 
                 {!cameraActive ? (
-                  <button
+                  <button suppressHydrationWarning
                     type="button"
                     onClick={() => void startCamera()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-white text-[#0A0A0A] hover:bg-neutral-200 text-[11px] font-extrabold uppercase tracking-wider"
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] text-xs font-semibold transition"
                   >
                     <Camera className="h-3.5 w-3.5" />
-                    START CAMERA
+                    Start Camera
                   </button>
                 ) : (
-                  <button
+                  <button suppressHydrationWarning
                     type="button"
                     onClick={() => void stopCamera()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[#EF4444] text-white hover:bg-red-600 text-[11px] font-extrabold uppercase tracking-wider"
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#B91C1C] hover:bg-red-700 text-white text-xs font-semibold transition"
                   >
                     <CameraOff className="h-3.5 w-3.5" />
-                    STOP CAMERA
+                    Stop Camera
                   </button>
                 )}
               </div>
             </div>
 
             {cameraError && (
-              <div className="bg-[#EF4444]/15 border-b border-[#EF4444]/40 px-4 py-2.5 text-xs text-red-200">
+              <div className="bg-[#FDE8E8] border-b border-[#B91C1C]/25 px-4 py-2.5 text-xs text-[#B91C1C]">
                 {cameraError}
               </div>
             )}
 
-            <div className="min-h-[260px] flex items-center justify-center relative bg-black">
+            <div className="min-h-[260px] flex items-center justify-center relative bg-[#1C1917] overflow-hidden">
               <div id="qr-reader-region" className="w-full" />
+
+              {/* Viewfinder Corner Brackets (#2F6B4F Forest / #B91C1C Crimson on error) */}
+              <div aria-hidden="true" className="pointer-events-none absolute inset-4 z-10">
+                <span
+                  className={`absolute top-0 left-0 h-6 w-6 border-t-2 border-l-2 rounded-tl transition-colors ${
+                    isDuplicateOrError ? 'border-[#EF4444] animate-pulse' : 'border-[#E6F2EC]'
+                  }`}
+                />
+                <span
+                  className={`absolute top-0 right-0 h-6 w-6 border-t-2 border-r-2 rounded-tr transition-colors ${
+                    isDuplicateOrError ? 'border-[#EF4444] animate-pulse' : 'border-[#E6F2EC]'
+                  }`}
+                />
+                <span
+                  className={`absolute bottom-0 left-0 h-6 w-6 border-b-2 border-l-2 rounded-bl transition-colors ${
+                    isDuplicateOrError ? 'border-[#EF4444] animate-pulse' : 'border-[#E6F2EC]'
+                  }`}
+                />
+                <span
+                  className={`absolute bottom-0 right-0 h-6 w-6 border-b-2 border-r-2 rounded-br transition-colors ${
+                    isDuplicateOrError ? 'border-[#EF4444] animate-pulse' : 'border-[#E6F2EC]'
+                  }`}
+                />
+              </div>
+
+              {cameraActive && (
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-x-10 h-0.5 animate-laser-sweep z-10 ${
+                    isDuplicateOrError
+                      ? 'bg-[#EF4444] shadow-[0_0_16px_3px_#EF4444]'
+                      : 'bg-[#4ADE80] shadow-[0_0_14px_2px_#4ADE80]'
+                  }`}
+                />
+              )}
+
               {!cameraActive && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-                  <div className="h-12 w-12 rounded-sm border border-neutral-700 flex items-center justify-center mb-3 text-neutral-400">
-                    <Camera className="h-6 w-6" />
+                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#F3EFE9]">
+                  <div
+                    className={`h-12 w-12 rounded-2xl border flex items-center justify-center mb-3 ${
+                      isDuplicateOrError
+                        ? 'border-[#B91C1C]/35 bg-[#FDE8E8] text-[#B91C1C] animate-pulse'
+                        : 'border-[#D8CFC2] bg-[#FFFDF9] text-[#1C1917]'
+                    }`}
+                  >
+                    <Camera className="h-5 w-5" />
                   </div>
-                  <p className="text-xs font-extrabold uppercase tracking-[0.12em] text-white">
-                    CAMERA STANDBY
-                  </p>
-                  <p className="text-xs text-neutral-400 mt-1 max-w-xs">
+                  <p className="text-xs font-bold text-[#1C1917]">Optical Viewfinder Standby</p>
+                  <p className="text-xs text-[#78716C] mt-1.5 max-w-xs">
                     Each printed QR/Code 128 label represents 1 physical item. Auto-focus disables
                     while camera is active so your phone keyboard stays hidden.
                   </p>
@@ -869,28 +903,27 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
             </div>
           </div>
 
-          {/* Handheld Wedge & Manual Input */}
-          <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-4">
+          <div className="bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Keyboard className="h-4 w-4 text-[#0A0A0A]" />
-                <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
-                  USB / BLUETOOTH HANDHELD WEDGE &amp; MANUAL INPUT
+                <Keyboard className="h-4 w-4 text-[#78716C]" />
+                <h2 className="font-bold text-xs text-[#1C1917]">
+                  USB / Bluetooth Handheld Wedge &amp; Manual Input
                 </h2>
               </div>
 
               {mode !== 'lookup' && (
                 <label
-                  className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider ${
-                    cameraActive ? 'text-neutral-400 cursor-not-allowed' : 'text-neutral-600 cursor-pointer'
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                    cameraActive ? 'text-[#78716C]/50 cursor-not-allowed' : 'text-[#78716C] cursor-pointer'
                   }`}
                 >
-                  <input
+                  <input suppressHydrationWarning
                     type="checkbox"
                     checked={keepFocus && !cameraActive}
                     disabled={cameraActive}
                     onChange={(e) => setKeepFocus(e.target.checked)}
-                    className="accent-[#0A0A0A]"
+                    className="accent-[#18181B]"
                   />
                   {cameraActive ? 'Focus Paused (Camera On)' : 'Auto-Focus'}
                 </label>
@@ -904,7 +937,7 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
               }}
               className="flex flex-col sm:flex-row gap-2.5"
             >
-              <input
+              <input suppressHydrationWarning
                 ref={inputRef}
                 type="text"
                 inputMode={cameraActive ? 'none' : 'text'}
@@ -917,55 +950,50 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                       ? 'Scan in-stock label code to Stock-Out...'
                       : 'Scan label code to inspect unit or auto-fill new product...'
                 }
-                className="flex-1 px-4 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] font-mono text-sm focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 font-mono text-sm text-[#1C1917] placeholder:text-[#78716C]/70 focus:outline-none focus:border-[#18181B]"
               />
-              <button
+              <button suppressHydrationWarning
                 type="submit"
                 disabled={processing || !manualCode.trim()}
-                className="px-5 py-2.5 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-40 text-white text-xs font-extrabold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-2 shrink-0"
+                className="px-6 py-2.5 rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-40 text-[#FAF8F5] text-xs font-semibold shadow-[0_6px_18px_rgba(24,24,27,0.16)] hover:-translate-y-0.5 inline-flex items-center justify-center gap-2 shrink-0 transition"
               >
                 {processing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                SUBMIT SCAN
+                Submit Scan
               </button>
             </form>
 
             {mode !== 'lookup' && (
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1">
                   Optional Audit Note
                 </label>
-                <input
+                <input suppressHydrationWarning
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="e.g. Drop #04 receiving or customer dispatch"
-                  className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-xs font-medium focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+                  placeholder="e.g. Studio drop receiving or client dispatch"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 text-xs font-medium text-[#1C1917] placeholder:text-[#78716C]/70 focus:outline-none focus:border-[#18181B]"
                 />
               </div>
             )}
           </div>
         </div>
 
-        {/* Right Column: Instant Tactile Scan Result + Add Product + Feed */}
         <div className="lg:col-span-5 space-y-5">
           {resultCard && resultCard.tone !== 'crimson' && (
             <div
-              className={`rounded-md border p-5 space-y-2 ${
+              className={`rounded-2xl border backdrop-blur-md p-5 space-y-2 shadow-[0_8px_30px_rgba(28,25,23,0.05)] ${
                 resultCard.tone === 'emerald'
-                  ? 'bg-emerald-50 border-[#10B981] text-emerald-950'
-                  : resultCard.tone === 'amber'
-                    ? 'bg-amber-50 border-[#F59E0B] text-amber-950'
-                    : 'bg-[#0A0A0A] border-[#0A0A0A] text-white'
+                  ? 'bg-[#E6F2EC]/95 border-[#2F6B4F]/25 text-[#1C1917]'
+                  : 'bg-[#FCEFD9]/95 border-[#B45309]/25 text-[#1C1917]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-[0.12em] ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                     resultCard.tone === 'emerald'
-                      ? 'bg-[#10B981] text-white'
-                      : resultCard.tone === 'amber'
-                        ? 'bg-[#F59E0B] text-black'
-                        : 'bg-white text-[#0A0A0A]'
+                      ? 'bg-[#2F6B4F] text-[#FAF8F5]'
+                      : 'bg-[#B45309] text-[#FAF8F5]'
                   }`}
                 >
                   {resultCard.tone === 'emerald' ? (
@@ -977,88 +1005,93 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                 </span>
 
                 {typeof resultCard.newStock === 'number' && (
-                  <span className="font-mono text-xs font-extrabold tabular-nums">
-                    STOCK: {resultCard.newStock}
+                  <span className="font-mono text-xs font-bold tabular-nums text-[#1C1917]">
+                    Stock: {resultCard.newStock}
                   </span>
                 )}
               </div>
 
-              <h3 className="text-lg font-extrabold uppercase tracking-tight leading-snug">
+              <h3 className="text-lg font-bold text-[#1C1917] leading-snug">
                 {resultCard.title}
               </h3>
               {resultCard.code && (
-                <p className="font-mono text-xs opacity-80 break-all">{resultCard.code}</p>
+                <p
+                  className={`font-mono text-xs break-all ${
+                    resultCard.tone === 'emerald' ? 'text-[#2F6B4F]' : 'text-[#B45309]'
+                  }`}
+                >
+                  {resultCard.code}
+                </p>
               )}
-              <p className="text-xs font-medium leading-relaxed">{resultCard.message}</p>
+              <p className="text-xs font-medium text-[#78716C] leading-relaxed">
+                {resultCard.message}
+              </p>
             </div>
           )}
 
-          {/* Lookup Existing Product Card */}
           {mode === 'lookup' && foundProduct && (
-            <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-4">
+            <div className="bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 space-y-4">
               <div className="flex items-start gap-3.5">
                 {foundProduct.image_url ? (
                   <img
                     src={foundProduct.image_url}
                     alt={foundProduct.name}
-                    className="h-16 w-16 rounded-sm object-cover border border-[#E5E5E5] shrink-0 bg-[#F6F6F6]"
+                    className="h-16 w-16 rounded-xl object-cover border border-[#D8CFC2]/75 shrink-0 bg-[#F3EFE9]"
                   />
                 ) : (
-                  <div className="h-16 w-16 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] flex items-center justify-center text-neutral-400 shrink-0">
+                  <div className="h-16 w-16 rounded-xl bg-[#F3EFE9] border border-[#D8CFC2]/75 flex items-center justify-center text-[#78716C]/50 shrink-0">
                     <Package className="h-6 w-6" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
                   {foundUnit && (
                     <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider mb-1 ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold mb-1 ${
                         foundUnit.status === 'stocked_out'
-                          ? 'bg-[#EF4444] text-white'
+                          ? 'bg-[#FDE8E8] text-[#B91C1C]'
                           : foundUnit.status === 'generated'
-                            ? 'bg-[#F59E0B] text-black'
-                            : 'bg-[#10B981] text-white'
+                            ? 'bg-[#FCEFD9] text-[#B45309]'
+                            : 'bg-[#E6F2EC] text-[#2F6B4F]'
                       }`}
                     >
                       {foundUnit.status === 'stocked_out' && <Lock className="h-2.5 w-2.5" />}
                       {foundUnit.status === 'stocked_out'
-                        ? 'STOCKED OUT (USED)'
+                        ? 'Stocked Out (Used)'
                         : foundUnit.status === 'generated'
-                          ? 'GENERATED (READY FOR IN)'
-                          : 'IN STOCK UNIT'}
+                          ? 'Generated (Ready for In)'
+                          : 'In Stock Unit'}
                     </span>
                   )}
-                  <h3 className="font-extrabold uppercase tracking-tight text-sm text-[#0A0A0A]">
-                    {foundProduct.name}
-                  </h3>
-                  <p className="text-xs font-mono text-neutral-500 mt-0.5">
+                  <h3 className="font-bold text-sm text-[#1C1917]">{foundProduct.name}</h3>
+                  <p className="text-xs font-mono text-[#78716C] mt-0.5">
                     SKU: {foundProduct.sku || '—'} ·{' '}
                     {foundUnit ? foundUnit.unit_code : foundProduct.barcode}
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 bg-[#F6F6F6] border border-[#E5E5E5] rounded-sm p-3 text-center">
+              <div className="grid grid-cols-3 gap-2 bg-[#F3EFE9]/85 border border-[#D8CFC2]/75 rounded-xl p-3 text-center">
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#78716C]">
                     Stock
                   </div>
-                  <div className="text-lg font-extrabold tabular-nums">
+                  <div className="text-lg font-bold tabular-nums text-[#1C1917]">
                     {foundProduct.stock_quantity}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#78716C]">
                     Price
                   </div>
-                  <div className="text-lg font-extrabold tabular-nums">
+                  <div className="text-lg font-bold tabular-nums text-[#1C1917]">
                     {formatInr(foundProduct.price)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#78716C]">
                     Reorder
                   </div>
-                  <div className="text-lg font-extrabold tabular-nums">
+                  <div className="text-lg font-bold tabular-nums text-[#1C1917]">
                     {foundProduct.reorder_level}
                   </div>
                 </div>
@@ -1066,18 +1099,17 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
             </div>
           )}
 
-          {/* Unknown Barcode -> Add Product Auto-Fill Form (Admin) */}
           {mode === 'lookup' && unknownBarcode && (
-            <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
+            <div className="bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#D8CFC2]/65 pb-3">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 block">
-                    UNREGISTERED BARCODE
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#B45309] block">
+                    Unregistered Barcode
                   </span>
-                  <h3 className="font-mono font-bold text-sm text-[#0A0A0A]">{unknownBarcode}</h3>
+                  <h3 className="font-mono font-bold text-sm text-[#1C1917]">{unknownBarcode}</h3>
                 </div>
                 {lookupLoading && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#78716C]">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     Lookup...
                   </span>
@@ -1085,9 +1117,9 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
               </div>
 
               {!isAdmin ? (
-                <div className="bg-[#F6F6F6] border border-[#E5E5E5] rounded-sm p-4 text-xs text-neutral-600 space-y-1.5">
+                <div className="bg-[#F3EFE9] border border-[#D8CFC2]/75 rounded-xl p-4 text-xs text-[#78716C] space-y-1.5">
                   {lookupData?.found && (
-                    <p className="font-bold text-[#0A0A0A]">
+                    <p className="font-semibold text-[#1C1917]">
                       External Match: {lookupData.name} ({lookupData.category})
                     </p>
                   )}
@@ -1103,22 +1135,22 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                       <img
                         src={newImageUrl}
                         alt="Preview"
-                        className="h-14 w-14 rounded-sm object-cover border border-[#E5E5E5] shrink-0"
+                        className="h-14 w-14 rounded-xl object-cover border border-[#D8CFC2]/75 shrink-0"
                       />
                     ) : (
-                      <div className="h-14 w-14 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] flex items-center justify-center text-neutral-400 shrink-0">
+                      <div className="h-14 w-14 rounded-xl bg-[#F3EFE9] border border-[#D8CFC2]/75 flex items-center justify-center text-[#78716C]/50 shrink-0">
                         <Package className="h-6 w-6" />
                       </div>
                     )}
                     <div className="space-y-1">
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-[#E5E5E5] bg-[#F6F6F6] hover:border-[#0A0A0A] text-xs font-bold uppercase tracking-wider cursor-pointer">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#D8CFC2]/80 bg-[#FFFDF9] hover:border-[#18181B] text-xs font-semibold text-[#1C1917] cursor-pointer">
                         {uploadingImage ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <Upload className="h-3.5 w-3.5" />
+                          <Upload className="h-3.5 w-3.5 text-[#78716C]" />
                         )}
-                        {uploadingImage ? 'UPLOADING...' : 'UPLOAD PHOTO'}
-                        <input
+                        {uploadingImage ? 'Uploading...' : 'Upload Photo'}
+                        <input suppressHydrationWarning
                           type="file"
                           accept="image/jpeg,image/png,image/webp,image/gif"
                           onChange={handleImageUpload}
@@ -1129,36 +1161,36 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1">
                       Product Name *
                     </label>
-                    <input
+                    <input suppressHydrationWarning
                       type="text"
                       required
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
-                      placeholder="OVERSIZED HEAVYWEIGHT TEE"
-                      className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold"
+                      placeholder="Linen Studio Overshirt"
+                      className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 text-sm font-medium text-[#1C1917]"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1">
                         SKU *
                       </label>
                       <div className="flex gap-1">
-                        <input
+                        <input suppressHydrationWarning
                           type="text"
                           required
                           value={newSku}
                           onChange={(e) => setNewSku(e.target.value.toUpperCase())}
-                          className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] font-mono text-xs"
+                          className="w-full px-2.5 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 font-mono text-xs text-[#1C1917]"
                         />
-                        <button
+                        <button suppressHydrationWarning
                           type="button"
                           onClick={() => setNewSku(generateInternalSku())}
-                          className="p-2 rounded-md border border-[#E5E5E5] hover:border-[#0A0A0A]"
+                          className="p-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9] hover:border-[#18181B] text-[#78716C]"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
                         </button>
@@ -1166,97 +1198,94 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1">
                         Category
                       </label>
-                      <input
+                      <input suppressHydrationWarning
                         type="text"
                         value={newCategory}
                         onChange={(e) => setNewCategory(e.target.value)}
-                        className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
+                        className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 text-sm text-[#1C1917]"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1">
                       Description
                     </label>
-                    <textarea
+                    <textarea suppressHydrationWarning
                       rows={2}
                       value={newDescription}
                       onChange={(e) => setNewDescription(e.target.value)}
-                      className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
+                      className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 text-sm text-[#1C1917]"
                     />
                   </div>
 
                   <div className="grid grid-cols-3 gap-2.5">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1">
                         Price (₹)
                       </label>
-                      <input
+                      <input suppressHydrationWarning
                         type="number"
                         step="0.01"
                         min="0"
                         required
                         value={newPrice}
                         onChange={(e) => setNewPrice(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
+                        className="w-full px-2.5 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 text-sm font-bold tabular-nums text-[#1C1917]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1">
                         Initial Qty
                       </label>
-                      <input
+                      <input suppressHydrationWarning
                         type="number"
                         min="0"
                         required
                         value={newStock}
                         onChange={(e) => setNewStock(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
+                        className="w-full px-2.5 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 text-sm font-bold tabular-nums text-[#1C1917]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1">
                         Reorder At
                       </label>
-                      <input
+                      <input suppressHydrationWarning
                         type="number"
                         min="0"
                         required
                         value={newReorder}
                         onChange={(e) => setNewReorder(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
+                        className="w-full px-2.5 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/90 text-sm font-bold tabular-nums text-[#1C1917]"
                       />
                     </div>
                   </div>
 
-                  <button
+                  <button suppressHydrationWarning
                     type="submit"
                     disabled={savingProduct || uploadingImage}
-                    className="w-full py-2.5 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-40 text-white text-xs font-extrabold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-2"
+                    className="w-full py-2.5 rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-40 text-[#FAF8F5] text-xs font-semibold shadow-[0_6px_18px_rgba(24,24,27,0.16)] inline-flex items-center justify-center gap-2"
                   >
                     {savingProduct && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    SAVE PRODUCT TO CATALOG
+                    Save Product to Catalog
                   </button>
                 </form>
               )}
             </div>
           )}
 
-          {/* Live Recent Scan Feed */}
-          <div className="bg-white rounded-md border border-[#E5E5E5] p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
-              <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A]">
-                RECENT SCAN FEED
-              </h2>
+          <div className="bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-[#D8CFC2]/65 pb-3">
+              <h2 className="font-bold text-sm text-[#1C1917]">Recent Scan Feed</h2>
               {sessionLogs.length > 0 && (
-                <button
+                <button suppressHydrationWarning
                   type="button"
                   onClick={() => setSessionLogs([])}
-                  className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 hover:text-[#0A0A0A]"
+                  className="text-xs font-semibold text-[#78716C] hover:text-[#1C1917]"
                 >
                   Clear
                 </button>
@@ -1264,29 +1293,25 @@ export default function StockScanner({ isAdmin }: { isAdmin: boolean }) {
             </div>
 
             {sessionLogs.length === 0 ? (
-              <p className="text-xs text-neutral-400 py-8 text-center uppercase tracking-wider font-semibold">
-                NO SCANS IN THIS SESSION YET
-              </p>
+              <p className="text-xs text-[#78716C] py-8 text-center">No scans in this session yet</p>
             ) : (
-              <ul className="divide-y divide-[#E5E5E5] max-h-96 overflow-y-auto">
+              <ul className="divide-y divide-[#D8CFC2]/55 max-h-96 overflow-y-auto">
                 {sessionLogs.map((item) => (
                   <li key={item.id} className="py-3 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className={`px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider ${feedBadgeClasses(
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${feedBadgeClasses(
                           item.badge
                         )}`}
                       >
                         {item.badge}
                       </span>
-                      <span className="font-mono text-[10px] text-neutral-400">{item.time}</span>
+                      <span className="font-mono text-[10px] text-[#78716C]">{item.time}</span>
                     </div>
-                    <p className="text-xs font-extrabold uppercase tracking-tight text-[#0A0A0A] truncate">
-                      {item.title}
-                    </p>
+                    <p className="text-xs font-bold text-[#1C1917] truncate">{item.title}</p>
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-neutral-600 truncate">{item.detail}</span>
-                      <span className="font-mono text-neutral-500 shrink-0">{item.code}</span>
+                      <span className="text-[#78716C] truncate">{item.detail}</span>
+                      <span className="font-mono text-[#B45309] shrink-0">{item.code}</span>
                     </div>
                   </li>
                 ))}

@@ -71,163 +71,167 @@ function SerializedUnitsPanel({
   }, [units, statusFilter, query]);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
+    <div className="fixed inset-0 z-50 flex justify-end bg-[#1C1917]/25 backdrop-blur-xs">
       <div className="absolute inset-0" onClick={onClose} />
-      <aside className="relative z-10 w-full max-w-lg bg-white h-full border-l border-[#E5E5E5] flex flex-col">
-        <div className="px-6 py-5 border-b border-[#E5E5E5] flex items-start justify-between gap-4">
+      <aside className="relative z-10 w-full max-w-lg bg-[#FAF7F2]/95 backdrop-blur-xl h-full border-l border-[#D8CFC2]/80 flex flex-col text-[#1C1917] shadow-2xl">
+        <div className="px-6 py-5 border-b border-[#D8CFC2]/75 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-neutral-500">
-              SERIALIZED LABEL LEDGER
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#78716C]">
+              Serialized Label Ledger
             </p>
-            <h2 className="text-lg font-extrabold uppercase tracking-tight text-[#0A0A0A] truncate mt-0.5">
+            <h2 className="text-lg font-bold tracking-tight text-[#1C1917] truncate mt-0.5">
               {product.name}
             </h2>
-            <p className="text-xs font-mono text-neutral-500 mt-0.5">
-              SKU: {product.sku || '—'} · {formatInr(product.price)} · {product.stock_quantity} IN
-              STOCK
+            <p className="text-xs font-mono text-[#78716C] mt-0.5">
+              SKU: {product.sku || '—'} · {formatInr(product.price)} · {product.stock_quantity} in
+              stock
             </p>
           </div>
           <button
+            suppressHydrationWarning
             type="button"
             onClick={onClose}
-            className="p-2 border border-[#E5E5E5] rounded-md text-neutral-600 hover:text-[#0A0A0A] hover:border-[#0A0A0A]"
+            className="p-2 border border-[#D8CFC2]/80 bg-[#FFFDF9] rounded-xl text-[#78716C] hover:text-[#1C1917]"
             aria-label="Close drawer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="px-6 py-4 bg-[#F6F6F6] border-b border-[#E5E5E5] space-y-3">
+        <div className="px-6 py-4 bg-[#FFFDF9]/65 border-b border-[#D8CFC2]/75 space-y-3">
           <div className="grid grid-cols-4 gap-2">
             <button
+              suppressHydrationWarning
               type="button"
               onClick={() => setStatusFilter('all')}
-              className={`p-2 rounded-sm border text-left transition ${
+              className={`p-2 rounded-xl border text-left transition ${
                 statusFilter === 'all'
-                  ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                  : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+                  ? 'bg-[#18181B] text-[#FAF8F5] border-[#18181B]'
+                  : 'bg-[#FFFDF9]/80 text-[#1C1917] border-[#D8CFC2]/80'
               }`}
             >
-              <div className="text-[9px] font-bold uppercase tracking-wider opacity-70">All</div>
-              <div className="text-sm font-extrabold tabular-nums">{units.length}</div>
+              <div className="text-[10px] font-semibold opacity-75">All</div>
+              <div className="text-sm font-bold tabular-nums">{units.length}</div>
             </button>
 
             <button
+              suppressHydrationWarning
               type="button"
               onClick={() => setStatusFilter('generated')}
-              className={`p-2 rounded-sm border text-left transition ${
+              className={`p-2 rounded-xl border text-left transition ${
                 statusFilter === 'generated'
-                  ? 'bg-[#F59E0B] text-black border-[#F59E0B]'
-                  : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+                  ? 'bg-[#FCEFD9] text-[#B45309] border-[#B45309]/40'
+                  : 'bg-[#FFFDF9]/80 text-[#1C1917] border-[#D8CFC2]/80'
               }`}
             >
-              <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">
-                Printed
-              </div>
-              <div className="text-sm font-extrabold tabular-nums">{counts.generated}</div>
+              <div className="text-[10px] font-semibold opacity-80">Printed</div>
+              <div className="text-sm font-bold tabular-nums">{counts.generated}</div>
             </button>
 
             <button
+              suppressHydrationWarning
               type="button"
               onClick={() => setStatusFilter('in_stock')}
-              className={`p-2 rounded-sm border text-left transition ${
+              className={`p-2 rounded-xl border text-left transition ${
                 statusFilter === 'in_stock'
-                  ? 'bg-[#10B981] text-white border-[#10B981]'
-                  : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+                  ? 'bg-[#E6F2EC] text-[#2F6B4F] border-[#2F6B4F]/40'
+                  : 'bg-[#FFFDF9]/80 text-[#1C1917] border-[#D8CFC2]/80'
               }`}
             >
-              <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">
-                In Stock
-              </div>
-              <div className="text-sm font-extrabold tabular-nums">{counts.inStock}</div>
+              <div className="text-[10px] font-semibold opacity-80">In Stock</div>
+              <div className="text-sm font-bold tabular-nums">{counts.inStock}</div>
             </button>
 
             <button
+              suppressHydrationWarning
               type="button"
               onClick={() => setStatusFilter('stocked_out')}
-              className={`p-2 rounded-sm border text-left transition ${
+              className={`p-2 rounded-xl border text-left transition ${
                 statusFilter === 'stocked_out'
-                  ? 'bg-[#EF4444] text-white border-[#EF4444]'
-                  : 'bg-white text-[#0A0A0A] border-[#E5E5E5]'
+                  ? 'bg-[#FDE8E8] text-[#B91C1C] border-[#B91C1C]/40'
+                  : 'bg-[#FFFDF9]/80 text-[#1C1917] border-[#D8CFC2]/80'
               }`}
             >
-              <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">
-                Used
-              </div>
-              <div className="text-sm font-extrabold tabular-nums">{counts.stockedOut}</div>
+              <div className="text-[10px] font-semibold opacity-80">Used</div>
+              <div className="text-sm font-bold tabular-nums">{counts.stockedOut}</div>
             </button>
           </div>
 
           <div className="relative">
-            <Search className="h-3.5 w-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-3.5 w-3.5 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              suppressHydrationWarning
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter by unique unit code..."
-              className="w-full pl-9 pr-3 py-2 bg-white border border-[#E5E5E5] rounded-md font-mono text-xs focus:outline-none focus:border-[#0A0A0A]"
+              className="w-full pl-9 pr-3 py-2 bg-[#FFFDF9] border border-[#D8CFC2]/80 rounded-xl font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#18181B]"
             />
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {loading ? (
-            <div className="py-16 flex flex-col items-center justify-center text-neutral-500 text-xs font-semibold uppercase tracking-wider gap-2">
-              <Loader2 className="h-5 w-5 animate-spin text-[#0A0A0A]" />
+            <div className="py-16 flex flex-col items-center justify-center text-[#78716C] text-xs font-semibold gap-2">
+              <Loader2 className="h-5 w-5 animate-spin text-[#1C1917]" />
               Loading serialized labels...
             </div>
           ) : errorMsg ? (
-            <div className="p-4 rounded-md border border-rose-300 bg-rose-50 text-xs text-rose-800">
+            <div className="p-4 rounded-xl border border-[#B91C1C]/30 bg-[#FDE8E8] text-xs text-[#B91C1C]">
               {errorMsg}
             </div>
           ) : filtered.length === 0 ? (
             <div className="py-16 text-center space-y-2">
-              <QrCode className="h-8 w-8 text-neutral-300 mx-auto" />
-              <p className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                No serialized labels found
-              </p>
-              <p className="text-xs text-neutral-400 max-w-xs mx-auto">
+              <QrCode className="h-8 w-8 text-[#78716C]/45 mx-auto" />
+              <p className="text-xs font-semibold text-[#1C1917]">No serialized labels found</p>
+              <p className="text-xs text-[#78716C] max-w-xs mx-auto">
                 Click Print Unique QRs below to mint single-use serialized tags for this item.
               </p>
             </div>
           ) : (
-            <ul className="divide-y divide-[#E5E5E5]">
+            <ul className="divide-y divide-[#D8CFC2]/60">
               {filtered.map((unit) => (
                 <li key={unit.id} className="py-3.5 flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-mono text-xs font-extrabold text-[#0A0A0A] break-all">
+                    <p className="font-mono text-xs font-bold text-[#1C1917] break-all">
                       {unit.unit_code}
                     </p>
-                    <p className="text-[11px] text-neutral-400 mt-1">
+                    <p suppressHydrationWarning className="text-[11px] text-[#78716C] mt-1">
                       Generated: {new Date(unit.created_at).toLocaleString()}
                     </p>
                     {unit.stocked_in_at && (
-                      <p className="text-[11px] text-emerald-700 font-medium mt-0.5">
+                      <p
+                        suppressHydrationWarning
+                        className="text-[11px] text-[#2F6B4F] font-medium mt-0.5"
+                      >
                         In: {new Date(unit.stocked_in_at).toLocaleString()}
                       </p>
                     )}
                     {unit.stocked_out_at && (
-                      <p className="text-[11px] text-rose-600 font-medium mt-0.5">
+                      <p
+                        suppressHydrationWarning
+                        className="text-[11px] text-[#B91C1C] font-medium mt-0.5"
+                      >
                         Out: {new Date(unit.stocked_out_at).toLocaleString()}
                       </p>
                     )}
                   </div>
 
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider shrink-0 ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                       unit.status === 'in_stock'
-                        ? 'bg-[#10B981] text-white'
+                        ? 'bg-[#E6F2EC] text-[#2F6B4F]'
                         : unit.status === 'generated'
-                          ? 'bg-[#F59E0B] text-black'
-                          : 'bg-[#EF4444] text-white'
+                          ? 'bg-[#FCEFD9] text-[#B45309]'
+                          : 'bg-[#FDE8E8] text-[#B91C1C]'
                     }`}
                   >
                     {unit.status === 'stocked_out' && <Lock className="h-2.5 w-2.5" />}
                     {unit.status === 'in_stock'
-                      ? 'IN STOCK'
+                      ? 'In Stock'
                       : unit.status === 'generated'
-                        ? 'GENERATED'
-                        : 'STOCKED OUT'}
+                        ? 'Generated'
+                        : 'Stocked Out'}
                   </span>
                 </li>
               ))}
@@ -235,13 +239,13 @@ function SerializedUnitsPanel({
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-[#E5E5E5] bg-white flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-t border-[#D8CFC2]/75 bg-[#FFFDF9]/85 flex items-center justify-between gap-3">
           <Link
-            href={`/barcodes?productId=${encodeURIComponent(product.id)}`}
-            className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#0A0A0A] hover:bg-neutral-800 text-white text-xs font-extrabold uppercase tracking-[0.1em] rounded-md transition"
+            href={`/labels?productId=${encodeURIComponent(product.id)}`}
+            className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] text-xs font-semibold rounded-full shadow-[0_6px_18px_rgba(24,24,27,0.16)] transition"
           >
             <QrCode className="h-3.5 w-3.5" />
-            PRINT UNIQUE QRS
+            Print Unique QRs
           </Link>
         </div>
       </aside>

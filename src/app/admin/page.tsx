@@ -2,16 +2,10 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { requireAdmin } from '@/lib/auth';
 import { formatInr } from '@/lib/format';
+import TiltCard3D from '@/components/TiltCard3D';
+import DashboardGallery from '@/components/admin/DashboardGallery';
 import type { InventoryTransaction, Product } from '@/types/database';
-import {
-  Activity,
-  AlertTriangle,
-  ArrowDownRight,
-  ArrowUpRight,
-  Package,
-  QrCode,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Boxes, Layers, QrCode, SlidersHorizontal } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,14 +22,14 @@ export default async function AdminDashboardPage() {
   const startOfToday = getStartOfTodayIso();
 
   const [productsRes, recentTxRes, scansTodayRes] = await Promise.all([
-    supabase.from('products').select('*').order('stock_quantity', { ascending: true }),
+    supabase.from('products').select('*').order('created_at', { ascending: false }),
     supabase
       .from('inventory_transactions')
       .select(
         '*, product:products(id, name, sku, barcode), profile:profiles(id, full_name, email, role)'
       )
       .order('created_at', { ascending: false })
-      .limit(12),
+      .limit(10),
     supabase
       .from('inventory_transactions')
       .select('id', { count: 'exact', head: true })
@@ -52,256 +46,322 @@ export default async function AdminDashboardPage() {
     (sum, p) => sum + Number(p.price) * p.stock_quantity,
     0
   );
-  const lowStockProducts = products.filter((p) => p.stock_quantity <= p.reorder_level);
+  const lowStockCount = products.filter((p) => p.stock_quantity <= p.reorder_level).length;
+  const outOfStockCount = products.filter((p) => p.stock_quantity === 0).length;
+  const healthySkus = Math.max(0, totalSkus - lowStockCount);
+  const stockHealthPct = totalSkus > 0 ? Math.round((healthySkus / totalSkus) * 100) : 100;
+
+  const healthyShare = totalSkus > 0 ? Math.round((healthySkus / totalSkus) * 100) : 100;
+  const lowOnlyCount = Math.max(0, lowStockCount - outOfStockCount);
+  const lowShare = totalSkus > 0 ? Math.round((lowOnlyCount / totalSkus) * 100) : 0;
+  const outShare = totalSkus > 0 ? Math.max(0, 100 - healthyShare - lowShare) : 0;
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
-            OPERATIONS CONTROL CENTER
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#78716C]">
+            Studio Operations Overview
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
-            ADMIN DASHBOARD
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1917] mt-0.5">
+            Inventory Dashboard
           </h1>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex items-center gap-2.5">
+          <Link
+            href="/labels"
+            className="px-4 py-2 rounded-full bg-[#FFFDF9]/75 hover:bg-[#FFFDF9] border border-[#D8CFC2]/75 text-xs font-semibold text-[#1C1917] transition"
+          >
+            Print Labels
+          </Link>
           <Link
             href="/scan"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 text-white text-xs font-extrabold uppercase tracking-[0.1em] transition"
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] text-xs font-semibold shadow-[0_6px_18px_rgba(24,24,27,0.16)] hover:-translate-y-0.5 transition"
           >
             <QrCode className="h-3.5 w-3.5" />
-            OPEN SCANNER
-          </Link>
-          <Link
-            href="/admin/products"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-white hover:bg-neutral-100 border border-[#E5E5E5] text-[#0A0A0A] text-xs font-extrabold uppercase tracking-[0.08em] transition"
-          >
-            <Package className="h-3.5 w-3.5" />
-            MANAGE CATALOG
+            Open Scanner
           </Link>
         </div>
       </div>
 
-      {/* 4-Card Monochrome KPI Strip */}
+      {/* Top 4 Translucent Frosted Ivory KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-md border border-[#E5E5E5] p-6">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-            TOTAL SKUS
-          </p>
-          <p className="text-4xl font-extrabold tracking-tight text-[#0A0A0A] tabular-nums mt-2">
-            {totalSkus}
-          </p>
-          <p className="text-xs font-semibold text-neutral-500 mt-2 tabular-nums">
-            {totalUnits.toLocaleString()} TOTAL UNITS IN STOCK
-          </p>
-        </div>
-
-        <div className="bg-white rounded-md border border-[#E5E5E5] p-6">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-            INVENTORY VALUE
-          </p>
-          <p className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0A0A0A] tabular-nums mt-2 truncate">
-            {formatInr(totalValuation)}
-          </p>
-          <p className="text-xs font-semibold text-neutral-500 mt-2">
-            VALUATION ACROSS ALL DROPS
-          </p>
-        </div>
-
-        <div className="bg-white rounded-md border border-[#E5E5E5] p-6">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-              LOW STOCK ALERTS
-            </p>
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                lowStockProducts.length > 0 ? 'bg-[#F59E0B]' : 'bg-[#10B981]'
-              }`}
-            />
+        <TiltCard3D
+          style={{ animationDelay: '0ms' }}
+          className="animate-fade-up bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 flex flex-col justify-between"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-[#78716C]">Total Inventory Value</p>
+              <p className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1917] tabular-nums mt-1.5">
+                {formatInr(totalValuation)}
+              </p>
+            </div>
+            {/* Mini Forest-Green Trend Sparkline */}
+            <svg
+              viewBox="0 0 64 28"
+              className="w-16 h-7 shrink-0 text-[#2F6B4F]"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M2 22 L14 18 L24 20 L35 12 L46 14 L62 4"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="62" cy="4" r="2.5" fill="currentColor" />
+            </svg>
           </div>
-          <p className="text-4xl font-extrabold tracking-tight text-[#0A0A0A] tabular-nums mt-2">
-            {lowStockProducts.length}
-          </p>
-          <p className="text-xs font-semibold text-neutral-500 mt-2">
-            AT OR BELOW REORDER THRESHOLD
-          </p>
-        </div>
+          <div className="mt-3 flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded-full bg-[#E6F2EC] text-[#2F6B4F] text-[10px] font-bold">
+              Live Valuation
+            </span>
+            <span className="text-[11px] text-[#78716C]">Across catalog</span>
+          </div>
+        </TiltCard3D>
 
-        <div className="bg-white rounded-md border border-[#E5E5E5] p-6">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-            TODAY&apos;S SCANS
-          </p>
-          <p className="text-4xl font-extrabold tracking-tight text-[#0A0A0A] tabular-nums mt-2">
-            {scansToday}
-          </p>
-          <Link
-            href="/admin/logs"
-            className="text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A] hover:underline mt-2 inline-block"
-          >
-            VIEW AUDIT LOGS &rarr;
-          </Link>
-        </div>
+        <TiltCard3D
+          style={{ animationDelay: '60ms' }}
+          className="animate-fade-up bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 flex flex-col justify-between"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-[#78716C]">Active SKUs</p>
+              <p className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1917] tabular-nums mt-1.5">
+                {totalSkus}
+              </p>
+            </div>
+            <span className="h-9 w-9 rounded-xl bg-[#F3EFE9] border border-[#D8CFC2]/75 flex items-center justify-center text-[#1C1917]">
+              <Layers className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-[11px] text-[#78716C]">
+            <span>{healthySkus} healthy SKUs</span>
+            <Link href="/products" className="font-semibold text-[#1C1917] hover:underline">
+              Manage &rarr;
+            </Link>
+          </div>
+        </TiltCard3D>
+
+        <TiltCard3D
+          style={{ animationDelay: '120ms' }}
+          className="animate-fade-up bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 flex flex-col justify-between"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-[#78716C]">Total Units</p>
+              <p className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1917] tabular-nums mt-1.5">
+                {totalUnits.toLocaleString('en-IN')}
+              </p>
+            </div>
+            <span className="h-9 w-9 rounded-xl bg-[#E6F2EC] border border-[#2F6B4F]/20 flex items-center justify-center text-[#2F6B4F]">
+              <Boxes className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-center gap-2 text-[11px]">
+            <span className="px-2 py-0.5 rounded-full bg-[#E6F2EC] text-[#2F6B4F] text-[10px] font-bold">
+              {scansToday} scans today
+            </span>
+            <span className="text-[#78716C]">Single-use QR</span>
+          </div>
+        </TiltCard3D>
+
+        <TiltCard3D
+          style={{ animationDelay: '180ms' }}
+          className="animate-fade-up bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 flex flex-col justify-between"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-[#78716C]">Low Stock Alerts</p>
+              <p className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1917] tabular-nums mt-1.5">
+                {lowStockCount}
+              </p>
+            </div>
+            <span
+              className={`h-9 w-9 rounded-xl border flex items-center justify-center ${
+                lowStockCount > 0
+                  ? 'bg-[#FCEFD9] border-[#B45309]/25 text-[#B45309]'
+                  : 'bg-[#E6F2EC] border-[#2F6B4F]/25 text-[#2F6B4F]'
+              }`}
+            >
+              <AlertTriangle className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                lowStockCount > 0
+                  ? 'bg-[#FCEFD9] text-[#B45309]'
+                  : 'bg-[#E6F2EC] text-[#2F6B4F]'
+              }`}
+            >
+              {outOfStockCount} out of stock
+            </span>
+            <span className="text-[11px] text-[#78716C]">Reorder watch</span>
+          </div>
+        </TiltCard3D>
       </div>
 
-      {/* Low Stock Visual Cards + Live Activity Feed */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Low Stock Visual Cards */}
-        <div className="lg:col-span-5 bg-white rounded-md border border-[#E5E5E5] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
-            <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A] flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-[#F59E0B]" />
-              LOW STOCK WATCHLIST
-            </h2>
-            <Link
-              href="/inventory"
-              className="text-[11px] font-extrabold uppercase tracking-wider text-neutral-500 hover:text-[#0A0A0A]"
-            >
-              ALL SKUS &rarr;
-            </Link>
-          </div>
-
-          {lowStockProducts.length === 0 ? (
-            <div className="p-10 text-center text-xs font-semibold uppercase tracking-wider text-neutral-400">
-              ALL PRODUCTS ABOVE REORDER LEVEL
-            </div>
-          ) : (
-            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 max-h-[440px] overflow-y-auto">
-              {lowStockProducts.slice(0, 8).map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-sm border border-[#E5E5E5] bg-[#F6F6F6] flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {item.image_url ? (
-                      <img
-                        src={item.image_url}
-                        alt={item.name}
-                        className="h-12 w-12 rounded-sm object-cover border border-[#E5E5E5] shrink-0 bg-white"
-                      />
-                    ) : (
-                      <div className="h-12 w-12 rounded-sm bg-white border border-[#E5E5E5] flex items-center justify-center text-neutral-300 shrink-0">
-                        <Package className="h-5 w-5" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="font-extrabold uppercase tracking-tight text-xs text-[#0A0A0A] truncate">
-                        {item.name}
-                      </p>
-                      <p className="text-[11px] font-mono text-neutral-500">
-                        {item.sku || item.barcode} · {formatInr(item.price)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-right shrink-0 space-y-1">
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tabular-nums ${
-                        item.stock_quantity === 0
-                          ? 'bg-[#EF4444] text-white'
-                          : 'bg-[#F59E0B] text-black'
-                      }`}
-                    >
-                      {item.stock_quantity} LEFT
-                    </span>
-                    <Link
-                      href={`/barcodes?productId=${encodeURIComponent(item.id)}`}
-                      className="block text-[10px] font-bold uppercase tracking-wider text-[#0A0A0A] hover:underline"
-                    >
-                      PRINT QRS
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+      {/* Main Content Area: Live Inventory Showcase + Right Health/Activity Column */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-8">
+          <DashboardGallery products={products} />
         </div>
 
-        {/* Live Activity Feed */}
-        <div className="lg:col-span-7 bg-white rounded-md border border-[#E5E5E5] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
-            <h2 className="font-extrabold uppercase tracking-wider text-xs text-[#0A0A0A] flex items-center gap-2">
-              <Activity className="h-4 w-4 text-[#0A0A0A]" />
-              LIVE SCAN &amp; MOVEMENT FEED
-            </h2>
-            <Link
-              href="/admin/logs"
-              className="text-[11px] font-extrabold uppercase tracking-wider text-neutral-500 hover:text-[#0A0A0A]"
-            >
-              FULL LEDGER &rarr;
-            </Link>
+        <div className="lg:col-span-4 space-y-5">
+          {/* Stock Health & Live Intake */}
+          <div
+            className="animate-fade-up bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 space-y-4"
+            style={{ animationDelay: '220ms' }}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#78716C]">
+                  Capacity Overview
+                </p>
+                <h2 className="text-base font-bold tracking-tight text-[#1C1917] mt-0.5">
+                  Stock Health &amp; Live Intake
+                </h2>
+              </div>
+              <span className="text-lg font-bold text-[#1C1917] tabular-nums">
+                {stockHealthPct}%
+              </span>
+            </div>
+
+            {/* Segmented Warm Espresso-to-Sand Progress Bar */}
+            <div className="h-3 w-full rounded-full bg-[#EAE4DA] overflow-hidden flex gap-0.5 p-0.5">
+              {healthyShare > 0 && (
+                <div
+                  className="h-full rounded-full bg-[#1C1917] transition-all duration-500"
+                  style={{ width: `${healthyShare}%` }}
+                  title={`In Stock: ${healthySkus} SKUs`}
+                />
+              )}
+              {lowShare > 0 && (
+                <div
+                  className="h-full rounded-full bg-[#78716C] transition-all duration-500"
+                  style={{ width: `${lowShare}%` }}
+                  title={`Low Stock: ${lowOnlyCount} SKUs`}
+                />
+              )}
+              {outShare > 0 && (
+                <div
+                  className="h-full rounded-full bg-[#D8CFC2] transition-all duration-500"
+                  style={{ width: `${outShare}%` }}
+                  title={`Out of Stock: ${outOfStockCount} SKUs`}
+                />
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+              <div className="rounded-xl bg-[#E6F2EC]/80 px-2 py-2">
+                <p className="text-xs font-bold text-[#2F6B4F] tabular-nums">{healthySkus}</p>
+                <p className="text-[10px] font-medium text-[#2F6B4F]">In Stock</p>
+              </div>
+              <div className="rounded-xl bg-[#FCEFD9]/85 px-2 py-2">
+                <p className="text-xs font-bold text-[#B45309] tabular-nums">{lowOnlyCount}</p>
+                <p className="text-[10px] font-medium text-[#B45309]">Low Stock</p>
+              </div>
+              <div className="rounded-xl bg-[#FDE8E8]/85 px-2 py-2">
+                <p className="text-xs font-bold text-[#B91C1C] tabular-nums">{outOfStockCount}</p>
+                <p className="text-[10px] font-medium text-[#B91C1C]">Out</p>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-[#D8CFC2]/65 flex items-center justify-between text-xs">
+              <span className="text-[#78716C]">Today&apos;s Intake Scans</span>
+              <span className="font-bold text-[#1C1917] tabular-nums">{scansToday} events</span>
+            </div>
           </div>
 
-          {recentTx.length === 0 ? (
-            <div className="p-10 text-center text-xs font-semibold uppercase tracking-wider text-neutral-400">
-              NO STOCK MOVEMENTS RECORDED YET
+          {/* Recent Activity Scan Feed */}
+          <div
+            className="animate-fade-up bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-5 space-y-4"
+            style={{ animationDelay: '280ms' }}
+          >
+            <div className="flex items-center justify-between border-b border-[#D8CFC2]/65 pb-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#78716C]">
+                  Live Audit Feed
+                </p>
+                <h2 className="text-base font-bold tracking-tight text-[#1C1917] mt-0.5">
+                  Recent Activity
+                </h2>
+              </div>
+              <Link
+                href="/admin/logs"
+                className="text-xs font-semibold text-[#1C1917] hover:text-[#B45309] transition"
+              >
+                All logs &rarr;
+              </Link>
             </div>
-          ) : (
-            <ul className="divide-y divide-[#E5E5E5] max-h-[440px] overflow-y-auto">
-              {recentTx.map((tx) => (
-                <li
-                  key={tx.id}
-                  className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F6F6F6]/60"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`h-8 w-8 rounded-sm flex items-center justify-center shrink-0 ${
-                        tx.change_amount > 0
-                          ? 'bg-[#10B981] text-white'
-                          : tx.type === 'adjustment'
-                            ? 'bg-[#F6F6F6] border border-[#E5E5E5] text-[#0A0A0A]'
-                            : 'bg-[#0A0A0A] text-white'
-                      }`}
-                    >
-                      {tx.type === 'adjustment' ? (
-                        <SlidersHorizontal className="h-3.5 w-3.5" />
-                      ) : tx.change_amount > 0 ? (
-                        <ArrowUpRight className="h-4 w-4" />
-                      ) : (
-                        <ArrowDownRight className="h-4 w-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="font-extrabold uppercase tracking-tight text-xs text-[#0A0A0A] truncate">
-                          {tx.product?.name || 'Deleted Product'}
-                        </p>
-                        {tx.unit_code && (
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] text-neutral-700 shrink-0">
-                            {tx.unit_code}
-                          </span>
-                        )}
+
+            {recentTx.length === 0 ? (
+              <p className="text-xs text-[#78716C] py-8 text-center">No scans logged yet</p>
+            ) : (
+              <ul className="divide-y divide-[#D8CFC2]/55 max-h-[420px] overflow-y-auto">
+                {recentTx.map((tx) => {
+                  const isIn = tx.change_amount > 0;
+                  const isAdj = tx.type === 'adjustment';
+                  return (
+                    <li key={tx.id} className="py-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${
+                            isIn
+                              ? 'bg-[#E6F2EC] text-[#2F6B4F]'
+                              : isAdj
+                                ? 'bg-[#F3EFE9] text-[#78716C]'
+                                : 'bg-[#FCEFD9] text-[#B45309]'
+                          }`}
+                        >
+                          {isAdj ? (
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                          ) : isIn ? (
+                            <ArrowUpRight className="h-4 w-4" />
+                          ) : (
+                            <ArrowDownRight className="h-4 w-4" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#1C1917] truncate">
+                            {tx.product?.name || 'Deleted Product'}
+                          </p>
+                          <p className="text-[11px] font-mono text-[#78716C] truncate">
+                            {tx.unit_code || tx.product?.sku || tx.product?.barcode}
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-[11px] text-neutral-500 truncate mt-0.5">
-                        {tx.profile?.full_name || tx.profile?.email || 'Operator'} ·{' '}
-                        <span className="uppercase font-semibold">{tx.type.replace('_', ' ')}</span>
-                        {tx.note ? ` · ${tx.note}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span
-                      className={`font-extrabold text-sm tabular-nums ${
-                        tx.change_amount > 0 ? 'text-[#10B981]' : 'text-[#0A0A0A]'
-                      }`}
-                    >
-                      {tx.change_amount > 0 ? `+${tx.change_amount}` : tx.change_amount}
-                    </span>
-                    <span className="block text-[10px] font-mono text-neutral-400">
-                      {new Date(tx.created_at).toLocaleString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+
+                      <div className="text-right shrink-0">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                            isIn
+                              ? 'bg-[#E6F2EC] text-[#2F6B4F]'
+                              : 'bg-[#FCEFD9] text-[#B45309]'
+                          }`}
+                        >
+                          {isIn ? `+${tx.change_amount}` : tx.change_amount}
+                        </span>
+                        <span
+                          suppressHydrationWarning
+                          className="block text-[10px] text-[#78716C] mt-0.5 tabular-nums"
+                        >
+                          {new Date(tx.created_at).toLocaleTimeString('en-IN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </div>
       </div>
     </div>

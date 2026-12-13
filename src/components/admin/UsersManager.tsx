@@ -92,48 +92,48 @@ export default function UsersManager({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
+    <div className="space-y-6 animate-fade-up">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-[#D8CFC2]/70 pb-5">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
-            ACCESS CONTROL &amp; OPERATORS
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#B45309]">
+            Access Control &amp; Operators
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
-            STAFF &amp; ROLE MANAGEMENT
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1917] mt-1">
+            Staff &amp; Role Management
           </h1>
         </div>
 
-        <button
+        <button suppressHydrationWarning
           type="button"
           onClick={() => {
             setErrorMsg(null);
             setModalOpen(true);
           }}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 text-white text-xs font-extrabold uppercase tracking-[0.1em] transition"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] shadow-[0_6px_18px_rgba(24,24,27,0.16)] transition-all hover:-translate-y-0.5 text-xs font-semibold uppercase tracking-[0.12em]"
         >
           <UserPlus className="h-4 w-4" />
-          ADD TEAM MEMBER
+          Add Team Member
         </button>
       </div>
 
       {errorMsg && (
-        <div className="rounded-md border border-[#EF4444] bg-red-50 px-4 py-3 text-xs font-semibold text-red-900">
+        <div className="rounded-xl border border-[#B91C1C]/25 bg-[#FDE8E8] px-4 py-3 text-xs font-medium text-[#B91C1C]">
           {errorMsg}
         </div>
       )}
 
       {successMsg && (
-        <div className="rounded-md border border-[#10B981] bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-950 flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 text-[#10B981] shrink-0" />
+        <div className="rounded-xl border border-[#2F6B4F]/25 bg-[#E6F2EC] px-4 py-3 text-xs font-medium text-[#2F6B4F] flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-[#2F6B4F] shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      <div className="bg-white rounded-md border border-[#E5E5E5] overflow-hidden">
+      <div className="bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#F6F6F6] border-b border-[#E5E5E5] text-[10px] font-extrabold uppercase tracking-[0.12em] text-neutral-500">
+              <tr className="bg-[#F3EFE9]/80 border-b border-[#D8CFC2]/70 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C]">
                 <th className="py-3.5 px-4">Operator</th>
                 <th className="py-3.5 px-4">Role</th>
                 <th className="py-3.5 px-4">Status</th>
@@ -141,28 +141,28 @@ export default function UsersManager({
                 <th className="py-3.5 px-4 text-right">Access Control</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E5E5] text-sm">
+            <tbody className="divide-y divide-[#D8CFC2]/45 text-sm">
               {users.map((user) => {
                 const isSelf = user.id === currentUserId;
                 const busy = updatingId === user.id;
 
                 return (
-                  <tr key={user.id} className="hover:bg-[#F6F6F6]/60">
+                  <tr key={user.id} className="hover:bg-[#F3EFE9]/50 transition-colors">
                     <td className="py-3.5 px-4">
-                      <div className="font-extrabold uppercase tracking-tight text-xs text-[#0A0A0A]">
+                      <div className="font-semibold text-xs text-[#1C1917]">
                         {user.full_name || 'Unnamed User'}{' '}
-                        {isSelf && <span className="text-[10px] text-neutral-500">(YOU)</span>}
+                        {isSelf && <span className="text-[10px] font-bold text-[#B45309]">(YOU)</span>}
                       </div>
-                      <div className="text-xs font-mono text-neutral-500">{user.email}</div>
+                      <div className="text-xs font-mono text-[#78716C]">{user.email}</div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <select
+                      <select suppressHydrationWarning
                         value={user.role}
                         disabled={isSelf || busy}
                         onChange={(e) =>
                           void updateUser(user.id, { role: e.target.value as UserRole })
                         }
-                        className="px-2.5 py-1.5 rounded-sm border border-[#E5E5E5] text-xs font-bold uppercase bg-white disabled:opacity-50"
+                        className="px-2.5 py-1.5 rounded-lg border border-[#D8CFC2]/85 text-xs font-semibold uppercase bg-[#FFFDF9] text-[#1C1917] disabled:opacity-50 focus:outline-none focus:border-[#18181B]"
                       >
                         <option value="staff">STAFF</option>
                         <option value="admin">ADMIN</option>
@@ -170,30 +170,30 @@ export default function UsersManager({
                     </td>
                     <td className="py-3.5 px-4">
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                           user.is_active
-                            ? 'bg-[#10B981] text-white'
-                            : 'bg-[#EF4444] text-white'
+                            ? 'bg-[#E6F2EC] text-[#2F6B4F] border border-[#2F6B4F]/20'
+                            : 'bg-[#FDE8E8] text-[#B91C1C] border border-[#B91C1C]/20'
                         }`}
                       >
                         {user.role === 'admin' && <ShieldCheck className="h-3 w-3" />}
-                        {user.is_active ? 'ACTIVE' : 'DEACTIVATED'}
+                        {user.is_active ? 'Active' : 'Deactivated'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-xs font-mono text-neutral-500">
+                    <td suppressHydrationWarning className="py-3.5 px-4 text-xs font-mono text-[#78716C]">
                       {new Date(user.created_at).toLocaleDateString()}
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      <button
+                      <button suppressHydrationWarning
                         type="button"
                         disabled={isSelf || busy}
                         onClick={() =>
                           void updateUser(user.id, { isActive: !user.is_active })
                         }
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-[10px] font-extrabold uppercase tracking-wider border transition disabled:opacity-40 ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider border transition disabled:opacity-40 ${
                           user.is_active
-                            ? 'border-rose-300 text-[#EF4444] hover:bg-rose-50'
-                            : 'border-emerald-300 text-[#10B981] hover:bg-emerald-50'
+                            ? 'border-[#B91C1C]/25 bg-[#FDE8E8]/80 text-[#B91C1C] hover:bg-[#FDE8E8]'
+                            : 'border-[#2F6B4F]/25 bg-[#E6F2EC]/80 text-[#2F6B4F] hover:bg-[#E6F2EC]'
                         }`}
                       >
                         {user.is_active ? (
@@ -218,16 +218,16 @@ export default function UsersManager({
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-md border border-[#E5E5E5] w-full max-w-md">
-            <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
-              <h2 className="font-extrabold uppercase tracking-tight text-base text-[#0A0A0A]">
-                CREATE TEAM ACCOUNT
+        <div className="fixed inset-0 z-50 bg-[#1C1917]/35 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="relative bg-[#FAF7F2]/95 backdrop-blur-xl rounded-2xl border border-[#D8CFC2]/90 shadow-[0_24px_64px_rgba(28,25,23,0.18)] w-full max-w-md text-[#1C1917]">
+            <div className="px-6 py-4 border-b border-[#D8CFC2]/70 flex items-center justify-between rounded-t-2xl">
+              <h2 className="font-display font-bold tracking-tight text-lg text-[#1C1917]">
+                Create Team Account
               </h2>
-              <button
+              <button suppressHydrationWarning
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-sm border border-[#E5E5E5] text-neutral-500 hover:text-[#0A0A0A]"
+                className="p-1.5 rounded-lg border border-[#D8CFC2]/80 bg-[#FFFDF9] text-[#78716C] hover:text-[#1C1917] transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -235,77 +235,77 @@ export default function UsersManager({
 
             <form onSubmit={handleCreateUser} className="p-6 space-y-4">
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                   Full Name *
                 </label>
-                <input
+                <input suppressHydrationWarning
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Jordan Lee"
-                  className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                   Email Address *
                 </label>
-                <input
+                <input suppressHydrationWarning
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="jordan@company.com"
-                  className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                   Temporary Password *
                 </label>
-                <input
+                <input suppressHydrationWarning
                   type="password"
                   required
                   minLength={6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 6 characters"
-                  className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                   Role *
                 </label>
-                <select
+                <select suppressHydrationWarning
                   value={role}
                   onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm font-medium text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                 >
                   <option value="staff">Staff (Inventory, Scanner, Barcodes)</option>
                   <option value="admin">Admin (Full Portal &amp; User Control)</option>
                 </select>
               </div>
 
-              <div className="pt-2 border-t border-[#E5E5E5] flex justify-end gap-2">
-                <button
+              <div className="pt-2 border-t border-[#D8CFC2]/70 flex justify-end gap-2">
+                <button suppressHydrationWarning
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-md border border-[#E5E5E5] text-xs font-bold uppercase tracking-wider text-[#0A0A0A]"
+                  className="px-4 py-2 rounded-full border border-[#D8CFC2]/85 bg-[#FFFDF9] text-xs font-semibold uppercase tracking-wider text-[#78716C] hover:text-[#1C1917] transition-colors"
                 >
                   Cancel
                 </button>
-                <button
+                <button suppressHydrationWarning
                   type="submit"
                   disabled={creating}
-                  className="px-5 py-2 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-[0.1em] inline-flex items-center gap-2"
+                  className="px-6 py-2 rounded-full bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] shadow-[0_6px_18px_rgba(24,24,27,0.16)] transition-all disabled:opacity-50 text-xs font-semibold uppercase tracking-[0.12em] inline-flex items-center gap-2"
                 >
                   {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  CREATE ACCOUNT
+                  Create Account
                 </button>
               </div>
             </form>

@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import TiltCard3D from '@/components/TiltCard3D';
 import { Eye, EyeOff, Loader2, Lock, Mail, ShieldAlert, User } from 'lucide-react';
 
 function LoginForm() {
@@ -70,13 +71,18 @@ function LoginForm() {
           }
 
           if (nextPath && nextPath.startsWith('/')) {
-            if (nextPath.startsWith('/admin') && profile.role !== 'admin') {
+            if (
+              (nextPath.startsWith('/admin') ||
+                nextPath.startsWith('/dashboard') ||
+                nextPath.startsWith('/products')) &&
+              profile.role !== 'admin'
+            ) {
               router.replace('/inventory');
             } else {
               router.replace(nextPath);
             }
           } else {
-            router.replace(profile.role === 'admin' ? '/admin' : '/inventory');
+            router.replace(profile.role === 'admin' ? '/dashboard' : '/inventory');
           }
           router.refresh();
         }
@@ -115,158 +121,166 @@ function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-[#F6F6F6] text-[#0A0A0A]">
-      {/* Top Editorial Strip */}
-      <div className="bg-[#0A0A0A] text-white text-[10px] font-bold uppercase tracking-[0.2em] py-2.5 text-center px-4">
-        STOCKPULSE · SERIALIZED INVENTORY &amp; RETAIL OPS
+    <div className="min-h-screen flex flex-col justify-between text-[#1C1917]">
+      <div className="bg-[#FAF7F2]/72 backdrop-blur-md border-b border-[#D8CFC2]/70 text-[#78716C] text-[11px] font-semibold uppercase tracking-[0.18em] py-2.5 text-center px-4">
+        StockPulse · Warm Editorial Studio Inventory
       </div>
 
       <div className="flex-1 flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md bg-white border border-[#E5E5E5] rounded-md overflow-hidden">
-          <div className="px-7 pt-8 pb-6 border-b border-[#E5E5E5]">
-            <div className="flex items-center gap-2.5 mb-4">
-              <span className="h-8 w-8 bg-[#0A0A0A] text-white flex items-center justify-center rounded-sm font-extrabold text-xs tracking-tighter">
-                SP
-              </span>
-              <span className="font-extrabold text-lg uppercase tracking-[-0.03em]">
-                STOCKPULSE
-              </span>
-            </div>
-            <h1 className="text-2xl font-extrabold uppercase tracking-tight text-[#0A0A0A]">
-              {mode === 'signin' ? 'OPERATOR ACCESS' : 'CREATE STAFF ACCOUNT'}
-            </h1>
-            <p className="text-xs text-neutral-500 mt-1">
-              {mode === 'signin'
-                ? 'Sign in to scan serialized units, track drops, and print labels.'
-                : 'Register a new team profile. Administrators manage role upgrades.'}
-            </p>
-          </div>
-
-          <div className="p-7 space-y-5">
-            <div className="grid grid-cols-2 bg-[#F6F6F6] border border-[#E5E5E5] p-1 rounded-md">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signin');
-                  setErrorMsg(null);
-                }}
-                className={`py-2 text-xs font-extrabold uppercase tracking-wider rounded-sm transition ${
-                  mode === 'signin'
-                    ? 'bg-[#0A0A0A] text-white'
-                    : 'text-neutral-500 hover:text-[#0A0A0A]'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signup');
-                  setErrorMsg(null);
-                }}
-                className={`py-2 text-xs font-extrabold uppercase tracking-wider rounded-sm transition ${
-                  mode === 'signup'
-                    ? 'bg-[#0A0A0A] text-white'
-                    : 'text-neutral-500 hover:text-[#0A0A0A]'
-                }`}
-              >
-                Create Account
-              </button>
+        <div className="w-full max-w-md animate-fade-up">
+          <TiltCard3D className="bg-[#FFFDF9]/58 backdrop-blur-md border border-[#D8CFC2]/75 rounded-2xl shadow-[0_8px_30px_rgba(28,25,23,0.06)] overflow-hidden">
+            <div className="px-7 pt-8 pb-6 border-b border-[#D8CFC2]/65">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="h-9 w-9 rounded-xl bg-[#18181B] text-[#FAF8F5] flex items-center justify-center font-bold text-xs tracking-tight">
+                  SP
+                </span>
+                <span className="font-bold text-xl tracking-tight text-[#1C1917]">
+                  StockPulse
+                </span>
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-[#1C1917]">
+                {mode === 'signin' ? 'Welcome back' : 'Create staff account'}
+              </h1>
+              <p className="text-xs text-[#78716C] mt-1">
+                {mode === 'signin'
+                  ? 'Sign in to scan single-use labels, manage stock, and print tags.'
+                  : 'Register a new team profile. Administrators manage role upgrades.'}
+              </p>
             </div>
 
-            {errorMsg && (
-              <div className="rounded-sm bg-red-50 border border-[#EF4444] px-4 py-3 text-xs font-semibold text-red-900 flex items-start gap-2.5">
-                <ShieldAlert className="h-4 w-4 mt-0.5 shrink-0 text-[#EF4444]" />
-                <span>{errorMsg}</span>
+            <div className="p-7 space-y-5">
+              <div className="grid grid-cols-2 bg-[#F3EFE9] border border-[#D8CFC2]/75 p-1 rounded-xl">
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => {
+                    setMode('signin');
+                    setErrorMsg(null);
+                  }}
+                  className={`py-2 text-xs font-semibold rounded-lg transition ${
+                    mode === 'signin'
+                      ? 'bg-[#18181B] text-[#FAF8F5] shadow-xs'
+                      : 'text-[#78716C] hover:text-[#1C1917]'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => {
+                    setMode('signup');
+                    setErrorMsg(null);
+                  }}
+                  className={`py-2 text-xs font-semibold rounded-lg transition ${
+                    mode === 'signup'
+                      ? 'bg-[#18181B] text-[#FAF8F5] shadow-xs'
+                      : 'text-[#78716C] hover:text-[#1C1917]'
+                  }`}
+                >
+                  Create Account
+                </button>
               </div>
-            )}
 
-            {infoMsg && (
-              <div className="rounded-sm bg-emerald-50 border border-[#10B981] px-4 py-3 text-xs font-semibold text-emerald-950">
-                {infoMsg}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {mode === 'signup' && (
-                <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 mb-1.5">
-                    Full Name
-                  </label>
-                  <div className="relative">
-                    <User className="h-4 w-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Alex Morgan"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-medium focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
-                    />
-                  </div>
+              {errorMsg && (
+                <div className="rounded-xl bg-[#FDE8E8] border border-[#B91C1C]/25 px-4 py-3 text-xs font-medium text-[#B91C1C] flex items-start gap-2.5">
+                  <ShieldAlert className="h-4 w-4 mt-0.5 shrink-0" />
+                  <span>{errorMsg}</span>
                 </div>
               )}
 
-              <div>
-                <label className="block text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 mb-1.5">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="h-4 w-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="operator@company.com"
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-medium focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
-                  />
+              {infoMsg && (
+                <div className="rounded-xl bg-[#E6F2EC] border border-[#2F6B4F]/25 px-4 py-3 text-xs font-medium text-[#2F6B4F]">
+                  {infoMsg}
                 </div>
-              </div>
+              )}
 
-              <div>
-                <label className="block text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 mb-1.5">
-                  Password
-                </label>
-                <div className="relative">
-                  <Lock className="h-4 w-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-10 pr-10 py-2.5 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-medium focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-[#0A0A0A]"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {mode === 'signup' && (
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1.5">
+                      Full Name
+                    </label>
+                    <div className="relative">
+                      <User className="h-4 w-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        suppressHydrationWarning
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Alex Morgan"
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/85 text-sm text-[#1C1917] placeholder:text-[#78716C]/60 focus:outline-none focus:border-[#18181B]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1.5">
+                    Email Address
+                  </label>
+                  <div className="relative">
+                    <Mail className="h-4 w-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      suppressHydrationWarning
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="operator@company.com"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/85 text-sm text-[#1C1917] placeholder:text-[#78716C]/60 focus:outline-none focus:border-[#18181B]"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 px-4 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-50 text-white font-extrabold text-xs uppercase tracking-[0.12em] transition flex items-center justify-center gap-2"
-              >
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {mode === 'signin' ? 'ENTER WORKSPACE' : 'REGISTER ACCOUNT'}
-              </button>
-            </form>
-          </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1.5">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="h-4 w-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      suppressHydrationWarning
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/85 text-sm text-[#1C1917] placeholder:text-[#78716C]/60 focus:outline-none focus:border-[#18181B]"
+                    />
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#78716C] hover:text-[#1C1917]"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  suppressHydrationWarning
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 px-4 rounded-xl bg-[#18181B] hover:bg-[#27272A] disabled:opacity-50 text-[#FAF8F5] font-semibold text-xs uppercase tracking-wider shadow-[0_6px_18px_rgba(24,24,27,0.16)] hover:-translate-y-0.5 transition flex items-center justify-center gap-2"
+                >
+                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {mode === 'signin' ? 'Sign In to Workspace' : 'Create Account'}
+                </button>
+              </form>
+            </div>
+          </TiltCard3D>
         </div>
       </div>
 
-      <div className="py-4 text-center text-[10px] font-bold uppercase tracking-[0.15em] text-neutral-400">
-        SINGLE-USE QR SERIALIZATION · ROLE-BASED ACCESS CONTROL
+      <div className="py-4 text-center text-[11px] font-medium text-[#78716C]">
+        Single-Use QR Serialization · Role-Based Access Control
       </div>
     </div>
   );
@@ -276,8 +290,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#F6F6F6] text-xs font-extrabold uppercase tracking-widest text-[#0A0A0A]">
-          LOADING...
+        <div className="min-h-screen flex items-center justify-center text-xs font-semibold uppercase tracking-widest text-[#78716C]">
+          Loading...
         </div>
       }
     >

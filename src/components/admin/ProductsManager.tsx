@@ -202,45 +202,45 @@ export default function ProductsManager({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-[#E5E5E5] pb-5">
+    <div className="space-y-6 animate-fade-up">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-[#D8CFC2]/70 pb-5">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-500">
-            CATALOG &amp; PRICING CONTROL
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#B45309]">
+            Catalog &amp; Pricing Control
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase text-[#0A0A0A] mt-1">
-            PRODUCT MANAGEMENT
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1917] mt-1">
+            Product Management
           </h1>
         </div>
 
-        <button
+        <button suppressHydrationWarning
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 text-white text-xs font-extrabold uppercase tracking-[0.1em] transition"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] shadow-[0_6px_18px_rgba(24,24,27,0.16)] transition-all hover:-translate-y-0.5 text-xs font-semibold uppercase tracking-[0.12em]"
         >
           <Plus className="h-4 w-4" />
-          ADD PRODUCT
+          Add Product
         </button>
       </div>
 
-      <div className="bg-white rounded-md border border-[#E5E5E5] p-3.5">
+      <div className="bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] p-3.5">
         <div className="relative">
-          <Search className="h-4 w-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
+          <Search className="h-4 w-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input suppressHydrationWarning
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter products by title, SKU, barcode, or category..."
-            className="w-full pl-10 pr-4 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-xs font-semibold focus:outline-none focus:bg-white focus:border-[#0A0A0A]"
+            className="w-full pl-10 pr-4 py-2 rounded-xl border border-[#D8CFC2]/80 bg-[#FFFDF9]/85 text-xs font-medium text-[#1C1917] placeholder:text-[#78716C]/70 focus:outline-none focus:border-[#18181B]"
           />
         </div>
       </div>
 
-      <div className="bg-white rounded-md border border-[#E5E5E5] overflow-hidden">
+      <div className="bg-[#FFFDF9]/58 backdrop-blur-md rounded-2xl border border-[#D8CFC2]/75 shadow-[0_8px_30px_rgba(28,25,23,0.05)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#F6F6F6] border-b border-[#E5E5E5] text-[10px] font-extrabold uppercase tracking-[0.12em] text-neutral-500">
+              <tr className="bg-[#F3EFE9]/80 border-b border-[#D8CFC2]/70 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C]">
                 <th className="py-3.5 px-4">Product</th>
                 <th className="py-3.5 px-4">SKU / Barcode</th>
                 <th className="py-3.5 px-4">Category</th>
@@ -249,59 +249,62 @@ export default function ProductsManager({
                 <th className="py-3.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E5E5] text-sm">
+            <tbody className="divide-y divide-[#D8CFC2]/45 text-sm">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                    NO PRODUCTS FOUND
+                  <td
+                    colSpan={6}
+                    className="py-10 text-center text-xs font-semibold uppercase tracking-wider text-[#78716C]"
+                  >
+                    No products found
                   </td>
                 </tr>
               ) : (
                 filtered.map((product) => (
-                  <tr key={product.id} className="hover:bg-[#F6F6F6]/60">
+                  <tr key={product.id} className="hover:bg-[#F3EFE9]/50 transition-colors">
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
                         {product.image_url ? (
                           <img
                             src={product.image_url}
                             alt={product.name}
-                            className="h-10 w-10 rounded-sm object-cover border border-[#E5E5E5] shrink-0"
+                            className="h-10 w-10 rounded-lg object-cover border border-[#D8CFC2]/75 bg-[#F3EFE9] shrink-0"
                           />
                         ) : (
-                          <div className="h-10 w-10 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] flex items-center justify-center text-neutral-400 shrink-0">
+                          <div className="h-10 w-10 rounded-lg bg-[#F3EFE9] border border-[#D8CFC2]/75 flex items-center justify-center text-[#78716C]/60 shrink-0">
                             <Package className="h-4 w-4" />
                           </div>
                         )}
                         <div className="min-w-0">
-                          <p className="font-extrabold uppercase tracking-tight text-xs text-[#0A0A0A] truncate max-w-xs">
+                          <p className="font-semibold text-xs text-[#1C1917] truncate max-w-xs">
                             {product.name}
                           </p>
-                          <p className="text-[11px] text-neutral-500 truncate max-w-xs">
+                          <p className="text-[11px] text-[#78716C] truncate max-w-xs">
                             {product.description || '—'}
                           </p>
                         </div>
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs">
-                      <div className="font-bold text-[#0A0A0A]">{product.sku || '—'}</div>
-                      <div className="text-[11px] text-neutral-500">{product.barcode}</div>
+                      <div className="font-semibold text-[#1C1917]">{product.sku || '—'}</div>
+                      <div className="text-[11px] text-[#78716C]">{product.barcode}</div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="px-2 py-0.5 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] text-[#0A0A0A] text-[10px] font-bold uppercase">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFE9] border border-[#D8CFC2]/75 text-[#78716C] text-[10px] font-semibold uppercase">
                         {product.category || 'General'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right font-extrabold tabular-nums">
+                    <td className="py-3.5 px-4 text-right font-semibold tabular-nums text-[#1C1917]">
                       {formatInr(product.price)}
                     </td>
-                    <td className="py-3.5 px-4 text-right font-extrabold tabular-nums">
+                    <td className="py-3.5 px-4 text-right font-semibold tabular-nums">
                       <span
                         className={
                           product.stock_quantity === 0
-                            ? 'text-[#EF4444]'
+                            ? 'inline-flex px-2 py-0.5 rounded-full text-xs bg-[#FDE8E8] text-[#B91C1C]'
                             : product.stock_quantity <= product.reorder_level
-                              ? 'text-[#F59E0B]'
-                              : 'text-[#10B981]'
+                              ? 'inline-flex px-2 py-0.5 rounded-full text-xs bg-[#FCEFD9] text-[#B45309]'
+                              : 'inline-flex px-2 py-0.5 rounded-full text-xs bg-[#E6F2EC] text-[#2F6B4F]'
                         }
                       >
                         {product.stock_quantity}
@@ -309,19 +312,19 @@ export default function ProductsManager({
                     </td>
                     <td className="py-3.5 px-4 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        <button
+                        <button suppressHydrationWarning
                           type="button"
                           onClick={() => openEditModal(product)}
-                          className="p-2 rounded-sm border border-[#E5E5E5] text-[#0A0A0A] hover:border-[#0A0A0A]"
+                          className="p-2 rounded-lg border border-[#D8CFC2]/80 bg-[#FFFDF9]/85 text-[#1C1917] hover:border-[#18181B] transition-colors"
                           title="Edit product"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                         </button>
-                        <button
+                        <button suppressHydrationWarning
                           type="button"
                           onClick={() => void handleDelete(product)}
                           disabled={deletingId === product.id}
-                          className="p-2 rounded-sm border border-rose-200 text-[#EF4444] hover:bg-rose-50 disabled:opacity-50"
+                          className="p-2 rounded-lg border border-[#B91C1C]/25 bg-[#FDE8E8]/80 text-[#B91C1C] hover:bg-[#FDE8E8] disabled:opacity-50 transition-colors"
                           title="Delete product"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -336,18 +339,17 @@ export default function ProductsManager({
         </div>
       </div>
 
-      {/* Add / Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-md border border-[#E5E5E5] w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between sticky top-0 bg-white z-10">
-              <h2 className="font-extrabold uppercase tracking-tight text-base text-[#0A0A0A]">
-                {form.id ? 'EDIT PRODUCT' : 'NEW PRODUCT DROP'}
+        <div className="fixed inset-0 z-50 bg-[#1C1917]/35 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="relative bg-[#FAF7F2]/95 backdrop-blur-xl rounded-2xl border border-[#D8CFC2]/90 shadow-[0_24px_64px_rgba(28,25,23,0.18)] w-full max-w-lg max-h-[90vh] overflow-y-auto text-[#1C1917]">
+            <div className="px-6 py-4 border-b border-[#D8CFC2]/70 flex items-center justify-between sticky top-0 bg-[#FAF7F2]/95 backdrop-blur-md z-10 rounded-t-2xl">
+              <h2 className="font-display font-bold tracking-tight text-lg text-[#1C1917]">
+                {form.id ? 'Edit Product' : 'New Product Drop'}
               </h2>
-              <button
+              <button suppressHydrationWarning
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-sm border border-[#E5E5E5] text-neutral-500 hover:text-[#0A0A0A]"
+                className="p-1.5 rounded-lg border border-[#D8CFC2]/80 bg-[#FFFDF9] text-[#78716C] hover:text-[#1C1917] transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -355,7 +357,7 @@ export default function ProductsManager({
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="rounded-sm bg-red-50 border border-[#EF4444] px-3.5 py-2.5 text-xs font-semibold text-red-900">
+                <div className="rounded-xl bg-[#FDE8E8] border border-[#B91C1C]/25 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
                   {errorMsg}
                 </div>
               )}
@@ -365,23 +367,23 @@ export default function ProductsManager({
                   <img
                     src={form.imageUrl}
                     alt="Preview"
-                    className="h-16 w-16 rounded-sm object-cover border border-[#E5E5E5] shrink-0"
+                    className="h-16 w-16 rounded-xl object-cover border border-[#D8CFC2]/80 bg-[#F3EFE9] shrink-0"
                   />
                 ) : (
-                  <div className="h-16 w-16 rounded-sm bg-[#F6F6F6] border border-[#E5E5E5] flex items-center justify-center text-neutral-400 shrink-0">
+                  <div className="h-16 w-16 rounded-xl bg-[#F3EFE9] border border-[#D8CFC2]/80 flex items-center justify-center text-[#78716C]/60 shrink-0">
                     <Package className="h-7 w-7" />
                   </div>
                 )}
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-[#E5E5E5] bg-[#F6F6F6] hover:border-[#0A0A0A] text-xs font-bold uppercase tracking-wider cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#D8CFC2]/85 bg-[#FFFDF9] hover:border-[#18181B] text-[10px] font-semibold uppercase tracking-[0.12em] text-[#1C1917] cursor-pointer transition-colors">
                       {uploading ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <Upload className="h-3.5 w-3.5" />
+                        <Upload className="h-3.5 w-3.5 text-[#B45309]" />
                       )}
-                      {uploading ? 'UPLOADING...' : 'UPLOAD PHOTO'}
-                      <input
+                      {uploading ? 'Uploading...' : 'Upload Photo'}
+                      <input suppressHydrationWarning
                         type="file"
                         accept="image/jpeg,image/png,image/webp,image/gif"
                         onChange={handleFileUpload}
@@ -389,134 +391,134 @@ export default function ProductsManager({
                       />
                     </label>
                     {form.imageUrl && (
-                      <button
+                      <button suppressHydrationWarning
                         type="button"
                         onClick={() => setForm((prev) => ({ ...prev, imageUrl: null }))}
-                        className="text-xs font-bold uppercase text-[#EF4444] hover:underline"
+                        className="text-xs font-semibold uppercase text-[#B91C1C] hover:underline"
                       >
                         Remove
                       </button>
                     )}
                   </div>
-                  <p className="text-[11px] text-neutral-400">
+                  <p className="text-[11px] text-[#78716C]">
                     Uploaded to Supabase Storage bucket <code className="font-mono">product-images</code>
                   </p>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                   Master Barcode *
                 </label>
                 <div className="flex gap-2">
-                  <input
+                  <input suppressHydrationWarning
                     type="text"
                     required
                     value={form.barcode}
                     onChange={(e) => setForm((prev) => ({ ...prev, barcode: e.target.value }))}
-                    className="flex-1 px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] font-mono text-sm"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] font-mono text-sm text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                   />
-                  <button
+                  <button suppressHydrationWarning
                     type="button"
                     onClick={() =>
                       setForm((prev) => ({ ...prev, barcode: generateInternalCode128() }))
                     }
-                    className="px-2.5 py-2 rounded-md border border-[#E5E5E5] hover:border-[#0A0A0A]"
+                    className="px-2.5 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-[#B45309] hover:border-[#18181B] transition-colors"
                     title="Generate internal Code 128"
                   >
                     <RefreshCw className="h-4 w-4" />
                   </button>
-                  <button
+                  <button suppressHydrationWarning
                     type="button"
                     onClick={handleAutoFillFromBarcode}
                     disabled={lookingUp || !form.barcode.trim()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-50 text-white text-[11px] font-extrabold uppercase tracking-wider"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] shadow-[0_6px_18px_rgba(24,24,27,0.16)] transition-all disabled:opacity-50 text-[10px] font-semibold uppercase tracking-wider"
                   >
                     {lookingUp ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <Sparkles className="h-3.5 w-3.5" />
                     )}
-                    AUTO-FILL
+                    Auto-Fill
                   </button>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                   Product Name *
                 </label>
-                <input
+                <input suppressHydrationWarning
                   type="text"
                   required
                   value={form.name}
                   onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-semibold"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm font-medium text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                     SKU *
                   </label>
-                  <input
+                  <input suppressHydrationWarning
                     type="text"
                     required
                     value={form.sku}
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, sku: e.target.value.toUpperCase() }))
                     }
-                    className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] font-mono text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] font-mono text-sm text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                     Category
                   </label>
-                  <input
+                  <input suppressHydrationWarning
                     type="text"
                     value={form.category}
                     onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                   Description
                 </label>
-                <textarea
+                <textarea suppressHydrationWarning
                   rows={2}
                   value={form.description}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, description: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                     Unit Price (₹)
                   </label>
-                  <input
+                  <input suppressHydrationWarning
                     type="number"
                     step="0.01"
                     min="0"
                     required
                     value={form.price}
                     onChange={(e) => setForm((prev) => ({ ...prev, price: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm font-semibold tabular-nums text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                     Stock Qty
                   </label>
-                  <input
+                  <input suppressHydrationWarning
                     type="number"
                     min="0"
                     required
@@ -524,14 +526,14 @@ export default function ProductsManager({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, stockQuantity: e.target.value }))
                     }
-                    className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm font-semibold tabular-nums text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716C] mb-1">
                     Reorder At
                   </label>
-                  <input
+                  <input suppressHydrationWarning
                     type="number"
                     min="0"
                     required
@@ -539,26 +541,26 @@ export default function ProductsManager({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, reorderLevel: e.target.value }))
                     }
-                    className="w-full px-3 py-2 rounded-md border border-[#E5E5E5] bg-[#F6F6F6] text-sm font-bold tabular-nums"
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8CFC2]/85 bg-[#FFFDF9] text-sm font-semibold tabular-nums text-[#1C1917] focus:outline-none focus:border-[#18181B]"
                   />
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-[#E5E5E5] flex justify-end gap-2.5">
-                <button
+              <div className="pt-3 border-t border-[#D8CFC2]/70 flex justify-end gap-2.5">
+                <button suppressHydrationWarning
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-md border border-[#E5E5E5] text-xs font-bold uppercase tracking-wider text-[#0A0A0A]"
+                  className="px-4 py-2 rounded-full border border-[#D8CFC2]/85 bg-[#FFFDF9] text-xs font-semibold uppercase tracking-wider text-[#78716C] hover:text-[#1C1917] transition-colors"
                 >
                   Cancel
                 </button>
-                <button
+                <button suppressHydrationWarning
                   type="submit"
                   disabled={saving || uploading}
-                  className="px-5 py-2 rounded-md bg-[#0A0A0A] hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-[0.1em] inline-flex items-center gap-2"
+                  className="px-6 py-2 rounded-full bg-[#18181B] hover:bg-[#27272A] text-[#FAF8F5] shadow-[0_6px_18px_rgba(24,24,27,0.16)] transition-all disabled:opacity-50 text-xs font-semibold uppercase tracking-[0.12em] inline-flex items-center gap-2"
                 >
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {form.id ? 'SAVE CHANGES' : 'CREATE PRODUCT'}
+                  {form.id ? 'Save Changes' : 'Create Product'}
                 </button>
               </div>
             </form>
